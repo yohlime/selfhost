@@ -1,0 +1,47 @@
+services:
+  infisical:
+    image: infisical/infisical:v0.167.14
+    container_name: infisical
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./infisical/.env
+    environment:
+      TZ: ${TZ}
+    depends_on:
+      postgres:
+        condition: service_healthy
+        restart: true
+      infisical-redis:
+        condition: service_healthy
+        restart: true
+    networks:
+      - yohnet
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.infisical.rule=Host(`infisical.${DOMAIN}`)
+      - traefik.http.routers.infisical.entrypoints=websecure
+      - traefik.http.routers.infisical.tls.certresolver=letsencrypt
+      - traefik.http.routers.infisical.service=infisical
+      - traefik.http.services.infisical.loadbalancer.server.port=8080
+
+  infisical-redis:
+    image: ${REDIS_IMAGE:-redis:8-alpine}
+    container_name: infisical-redis
+    restart: unless-stopped
+    env_file:
+      - ./infisical/redis.env
+    command:
+      - /bin/sh
+      - -c
+      - redis-server --requirepass "$${REDIS_PASSWORD}"
+    volumes:
+      - ./infisical/redis-data:/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", 'redis-cli --pass "$${REDIS_PASSWORD}" ping | grep PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - yohnet

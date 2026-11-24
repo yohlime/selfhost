@@ -1,10 +1,11 @@
 include:
   - auth.yml
+  - infisical.yml
   - pihole.yml
   - vikunja.yml
   - ntfy.yml
   - sftpgo.yml
-  - syncthing.yml
+  # - syncthing.yml
   - actualbudget.yml
   - ghostfolio.yml
   - couchdb.yml
