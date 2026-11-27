@@ -42,7 +42,8 @@ services:
     env_file:
       - traefik/.env
     networks:
-      - yohnet
+      yohnet:
+        ipv4_address: 10.0.0.2
     labels:
       - traefik.enable=true
       - traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN}`)
@@ -93,4 +94,11 @@ services:
 
 networks:
   yohnet:
-    external: true
+    name: yohnet
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.0.0.0/24
+          gateway: 10.0.0.1
+          # Dynamic containers get .128-.254; .2 is reserved for Traefik.
+          ip_range: 10.0.0.128/25
