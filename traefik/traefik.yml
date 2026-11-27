@@ -29,6 +29,11 @@ entryPoints:
           scheme: https
   websecure:
     address: :443
+    transport:
+      respondingTimeouts:
+        readTimeout: 600s
+        writeTimeout: 600s
+        idleTimeout: 180s
     forwardedHeaders:
       trustedIPs:
         - 100.64.0.0/10
