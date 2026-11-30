@@ -4,7 +4,7 @@ include:
   - adguardhome.yml
   - vikunja.yml
   - ntfy.yml
-  - sftpgo.yml
+  - files.yml
   # - syncthing.yml
   - actualbudget.yml
   - ghostfolio.yml
