@@ -27,3 +27,26 @@ services:
       - traefik.http.routers.sftpgo.tls.certresolver=letsencrypt
       - traefik.http.routers.sftpgo.service=sftpgo
       - traefik.http.services.sftpgo.loadbalancer.server.port=8080
+  restic:
+    image: restic/rest-server:0.15.0
+    container_name: restic
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      OPTIONS: "--private-repos --proxy-headers"
+    volumes:
+      - /data/yoh268/restic:/data
+    networks:
+      - yohnet
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8000"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.rest-server.rule=Host(`restic.${DOMAIN}`)
+      - traefik.http.routers.rest-server.entrypoints=websecure
+      - traefik.http.routers.rest-server.tls.certresolver=letsencrypt
+      - traefik.http.services.rest-server.loadbalancer.server.port=8000
