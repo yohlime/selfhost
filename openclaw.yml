@@ -21,6 +21,8 @@ services:
       - "${OPENCLAW_BRIDGE_PORT:-18790}:18790"
     init: true
     restart: unless-stopped
+    # The Gateway drains for up to 330s; Docker's default 10s leaves a stale lock.
+    stop_grace_period: 340s
     command:
       [
         "node",
