@@ -1,0 +1,21 @@
+http:
+  routers:
+    adguard:
+      rule: Host(`adguard.home.yohli.me`)
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: adguard
+    pihole-legacy:
+      rule: Host(`pihole.home.yohli.me`)
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: adguard
+  services:
+    adguard:
+      loadBalancer:
+        servers:
+          - url: http://10.0.0.1:3000

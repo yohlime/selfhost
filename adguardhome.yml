@@ -3,11 +3,7 @@ services:
     image: adguard/adguardhome:v1.0.2
     container_name: adguardhome
     restart: unless-stopped
-    networks:
-      - yohnet
-    ports:
-      - "53:53/tcp"
-      - "53:53/udp"
+    network_mode: host
     volumes:
       - ./adguardhome/work:/opt/adguardhome/work
       - ./adguardhome/conf:/opt/adguardhome/conf
@@ -17,14 +13,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.adguard.rule=Host(`adguard.${DOMAIN}`)
-      - traefik.http.routers.adguard.entrypoints=websecure
-      - traefik.http.routers.adguard.tls.certresolver=letsencrypt
-      - traefik.http.routers.adguard.service=adguard
-      - traefik.http.routers.pihole-legacy.rule=Host(`pihole.${DOMAIN}`)
-      - traefik.http.routers.pihole-legacy.entrypoints=websecure
-      - traefik.http.routers.pihole-legacy.tls.certresolver=letsencrypt
-      - traefik.http.routers.pihole-legacy.service=adguard
-      - traefik.http.services.adguard.loadbalancer.server.port=3000
