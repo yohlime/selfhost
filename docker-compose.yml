@@ -1,7 +1,7 @@
 include:
   - auth.yml
   - infisical.yml
-  - pihole.yml
+  - adguardhome.yml
   - vikunja.yml
   - ntfy.yml
   - files.yml
