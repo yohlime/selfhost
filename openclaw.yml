@@ -16,11 +16,10 @@ services:
       - /home/yohlime/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:/home/node/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:ro
       - /run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run:/run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run
       - /home/yohlime/Documents/obsidian:/home/yohlime/Documents/obsidian:rw
-    ports:
-      - "${OPENCLAW_GATEWAY_PORT:-18789}:18789"
-      - "${OPENCLAW_BRIDGE_PORT:-18790}:18790"
     init: true
     restart: unless-stopped
+    # Traefik reaches the gateway over yohnet at the container IP:18789.
+    # No host port publication, so the gateway is not exposed on the LAN.
     # The Gateway drains for up to 330s; Docker's default 10s leaves a stale lock.
     stop_grace_period: 340s
     command:
