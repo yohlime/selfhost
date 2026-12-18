@@ -1,0 +1,29 @@
+services:
+  opencode:
+    image: ghcr.io/anomalyco/opencode:2.6.3
+    container_name: opencode
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    environment:
+      HOME: /home/yohlime
+    env_file:
+      - ./opencode/.env
+    command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
+    working_dir: /data/yoh268/docker/selfhost
+    volumes:
+      - ./opencode/config:/home/yohlime/.config/opencode
+      - ./opencode/data:/home/yohlime/.local/share/opencode
+      - ./opencode/cache:/home/yohlime/.cache/opencode
+      - ./opencode/state:/home/yohlime/.local/state/opencode
+      - /data/yoh268/docker/selfhost:/data/yoh268/docker/selfhost
+      - /home/yohlime/.dotfiles:/home/yohlime/.dotfiles
+      - /home/yohlime/workdir:/home/yohlime/workdir
+    networks:
+      - yohnet
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.opencode.rule=Host(`opencode.${DOMAIN}`)
+      - traefik.http.routers.opencode.entrypoints=websecure
+      - traefik.http.routers.opencode.tls.certresolver=letsencrypt
+      - traefik.http.services.opencode.loadbalancer.server.port=4096
