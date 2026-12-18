@@ -19,6 +19,7 @@ services:
       - /data/yoh268/docker/selfhost:/data/yoh268/docker/selfhost
       - /home/yohlime/.dotfiles:/home/yohlime/.dotfiles
       - /home/yohlime/workdir:/home/yohlime/workdir
+      - /home/yohlime/Videos/kine:/home/yohlime/Videos/kine
     networks:
       - yohnet
     labels:
