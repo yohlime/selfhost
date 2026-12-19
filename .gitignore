@@ -6,6 +6,11 @@
 !*.yml
 !litellm/config.yaml
 !traefik/traefik.yml
+!opencode/
+opencode/*
+!opencode/image/
+opencode/image/*
+!opencode/image/Dockerfile
 
 # Devenv
 .devenv*
