@@ -1,0 +1,33 @@
+# Optional future in-sandbox OpenAlex provider profile (NOT imported/attached in
+# the initial pilot). OpenClaw 2026.12.14 does not enforce its host exec
+# allowlist when tools.exec.host is sandbox, so Research exec remains
+# Gateway-hosted allowlist-only for /home/node/.config/bin/openalex. Keep this
+# profile staged until sandboxed exec can enforce the same one-command allowlist;
+# if adopted, import it into the openclaw workspace and create a dedicated
+# provider using only an operator-supplied OPENALEX_API_KEY, never a literal in
+# config/Compose. The sandbox receives a placeholder resolved only at
+# api.openalex.org:443 by the OpenShell proxy.
+id: openalex
+display_name: OpenAlex API read-only
+description: Read-only OpenAlex API access for a Research sandbox.
+
+credentials:
+  - name: api_key
+    description: OpenAlex API key
+    env_vars: [OPENALEX_API_KEY]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+
+discovery:
+  credentials: [api_key]
+
+endpoints:
+  - host: api.openalex.org
+    port: 443
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+
+binaries:
+  - /usr/bin/curl

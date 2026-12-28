@@ -1,7 +1,10 @@
 *
 
 !.gitignore
+!mcps/
+!bridges/
 !README.md
+!AGENTS.md
 !.env.example
 !*.yml
 !litellm/config.yaml
@@ -11,6 +14,62 @@ opencode/*
 !opencode/image/
 opencode/image/*
 !opencode/image/Dockerfile
+!workspace-mcp-auth/
+workspace-mcp-auth/*
+!workspace-mcp-auth/Caddyfile
+!opencode-mcp-guard/
+opencode-mcp-guard/*
+!opencode-mcp-guard/guard.mjs
+!opencode-mcp-guard/package.json
+!opencode-mcp-guard/package-lock.json
+!opencode-mcp-guard/config.json
+!opencode-mcp-guard/supergateway.json
+!opencode-mcp-guard/expected-claw.json
+!opencode-mcp-guard/README.md
+!opencode-mcp-guard/test/
+!opencode-mcp-guard/test/*.mjs
+!longmemory/
+longmemory/*
+!longmemory/Dockerfile
+!longmemory/.dockerignore
+!openshell/
+openshell/*
+!openshell/README.md
+!openshell/gateway.toml
+!openshell/policies/
+!openshell/policies/*.yaml
+!openshell/profiles/
+!openshell/profiles/*.yaml
+!openshell/image/
+!openshell/image/*
+!openshell/image/*/*
+# Phase/adoption planning and verification evidence stays untracked.
+openshell/image/agent-sandbox/ADOPTION.md
+openshell/image/agent-sandbox/README.md
+!openshell/scripts/
+!openshell/scripts/*.mjs
+!youtube-transcript/
+youtube-transcript/*
+!youtube-transcript/README.md
+!youtube-transcript/Dockerfile
+!youtube-transcript/app.py
+!youtube-transcript/requirements.txt
+!youtube-transcript/tests/
+youtube-transcript/tests/*
+!youtube-transcript/tests/*.py
+!miniflux-mcp/
+miniflux-mcp/*
+!miniflux-mcp/Dockerfile
+!miniflux-mcp/.dockerignore
+!miniflux-mcp/tools_allowlist.patch
+
+# Repository agent instructions and project-local OpenCode skills
+!.opencode/
+.opencode/*
+!.opencode/skills/
+.opencode/skills/*
+!.opencode/skills/*/
+!.opencode/skills/*/SKILL.md
 
 # Devenv
 .devenv*
@@ -22,3 +81,75 @@ devenv.local.yaml
 
 # pre-commit
 .pre-commit-config.yaml
+
+# Reusable OpenClaw trusted infrastructure code/tests/docs only.
+# Activation/migration evidence, reports, manifests, patches, duplicated
+# workspace skill copies, runtime state, secrets, backups and personal data
+# remain ignored.
+!openclaw/
+openclaw/*
+!openclaw/trusted/
+openclaw/trusted/*
+!openclaw/trusted/availability/
+openclaw/trusted/availability/*
+!openclaw/trusted/availability/README.md
+!openclaw/trusted/availability/availability.mjs
+!openclaw/trusted/availability/holidays-ph.json
+!openclaw/trusted/availability/trigger-briefing-window.mjs
+!openclaw/trusted/availability/trigger-work-nudge.mjs
+!openclaw/trusted/availability/tests/
+openclaw/trusted/availability/tests/*
+!openclaw/trusted/availability/tests/*.mjs
+!openclaw/trusted/fitness/
+openclaw/trusted/fitness/*
+!openclaw/trusted/fitness/README.md
+!openclaw/trusted/fitness/lib/
+openclaw/trusted/fitness/lib/*
+!openclaw/trusted/fitness/lib/trusted.mjs
+!openclaw/trusted/fitness/compare-jobs.mjs
+!openclaw/trusted/fitness/health-report-snapshot.mjs
+!openclaw/trusted/fitness/import-weight.mjs
+!openclaw/trusted/fitness/nutrition-projection.mjs
+!openclaw/trusted/fitness/publish-nutrition-projection.mjs
+!openclaw/trusted/fitness/publish-report-snapshot.mjs
+!openclaw/trusted/fitness/remaining.mjs
+!openclaw/trusted/fitness/remaining-projection.mjs
+!openclaw/trusted/fitness/sync.mjs
+!openclaw/trusted/fitness/sync-sets.mjs
+!openclaw/trusted/fitness/migration/
+openclaw/trusted/fitness/migration/*
+!openclaw/trusted/fitness/migration/merge-databases.mjs
+!openclaw/trusted/fitness/migration/split-databases.mjs
+!openclaw/trusted/fitness/tests/
+openclaw/trusted/fitness/tests/*
+!openclaw/trusted/fitness/tests/*.mjs
+!openclaw/trusted/fitness/tests/*.sh
+!openclaw/trusted/fitness/tests/fixtures/
+openclaw/trusted/fitness/tests/fixtures/*
+!openclaw/trusted/fitness/tests/fixtures/*.json
+!openclaw/trusted/fitness/tests/fixtures/*.csv
+!openclaw/trusted/librarian/
+openclaw/trusted/librarian/*
+!openclaw/trusted/librarian/README.md
+!openclaw/trusted/librarian/bin/
+openclaw/trusted/librarian/bin/*
+!openclaw/trusted/librarian/bin/obsidian-cli-research
+!openclaw/trusted/librarian/bin/obsidian-research
+!openclaw/trusted/librarian/bin/obsidian-study
+!openclaw/trusted/librarian/lib/
+openclaw/trusted/librarian/lib/*
+!openclaw/trusted/librarian/lib/obsidian_broker.py
+!openclaw/trusted/librarian/tests/
+openclaw/trusted/librarian/tests/*
+!openclaw/trusted/librarian/tests/test_obsidian_wrappers.py
+!openclaw/trusted/librarian/tools/
+openclaw/trusted/librarian/tools/*
+!openclaw/trusted/librarian/tools/validate_exec_approvals.py
+
+# Reusable operational scripts only (one-off/personal/stale scripts stay ignored).
+!scripts/
+scripts/*
+!scripts/backup-tier1.sh
+!scripts/infisical-export.sh
+!scripts/update_cf_record.sh
+!scripts/upgrade-openclaw-openshell.sh

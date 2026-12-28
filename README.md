@@ -9,7 +9,10 @@ Personal self-hosted stack. Everything runs as Docker Compose services behind
 - **Compose layout.** Root `docker-compose.yml` pulls in every `*.yml` via the
   `include:` directive (requires Docker Compose v2.20+) and defines the shared
   `traefik` and `postgres` services. Each file owns one app and its `*.yml`
-  siblings own supporting services (databases, caches, workers).
+  siblings own supporting services (databases, caches, workers). MCP servers
+  live in `mcps/` and bridge services in `bridges/`; `mcp.yml` and `bridges.yml`
+  include those files with `project_directory: .` so relative paths still
+  resolve from the repo root, and root `docker-compose.yml` includes both hubs.
 - **Reverse proxy.** Traefik v3.6 terminates TLS on `websecure` (443), redirects
   HTTP to HTTPS, and discovers routes from container labels. Certificates come
   from Let's Encrypt via the Cloudflare DNS-01 challenge. The dashboard is at
@@ -58,7 +61,7 @@ URLs follow the `Host(<sub>.${DOMAIN})` label in each file.
 
 ## OpenClaw integrations
 
-`garmin.yml` runs the Garmin MCP server only on `yohnet`; it is not exposed by
+`mcps/garmin.yml` runs the Garmin MCP server only on `yohnet`; it is not exposed by
 Traefik. Authenticate once before relying on it:
 
 ```bash
@@ -74,6 +77,35 @@ and write/delete operations.
 OAuth config and tokens live in the ignored `google-health/` directory, mounted
 at `/home/node/.google-health-mcp`. It uses the read-only `full` Google Health
 scope set and the `structured` privacy mode.
+
+MCP servers and supporting bridges are grouped under `mcps/` and `bridges/`,
+included through `mcp.yml` and `bridges.yml`:
+
+- `bridges/opencode-mcp-guard.yml` — authenticated Main/Research policy guard
+  between OpenClaw (`openclaw-guard`) and OpenCode (`opencode-guard`); its
+  `/healthz` endpoint is used by the container healthcheck.
+- `bridges/workspace-mcp-auth.yml` — bearer-token Caddy guard for Google
+  Workspace MCP, attached only to `openclaw-guard` and
+  `workspace-mcp-backend`; `workspace-mcp` keeps its `workspace-mcp-backend`
+  Traefik OAuth callback route.
+- `bridges/cloudflared.yml` — optional `tunnel` profile ingress.
+
+### Agent configuration authority (`../openclaw`)
+
+The sibling private repository `../openclaw` (yohpenclaw) is authoritative for
+reviewed OpenClaw agent configuration (`config/openclaw.json`), workspace
+instructions/personas/skills/references, and automation definitions. Live files
+under `openclaw/.openclaw/` — including live `openclaw.json`, `workspace*`, and
+scheduler SQLite state — are runtime state/derived copies and are never tracked
+in this repository. `openclaw.yml`, `openclaw/trusted/**`, `openshell/**`,
+`mcps/**`, `bridges/**`, credentials, mounts, backups, and runtime state remain
+selfhost-owned.
+
+Deployment and reconciliation are manual and reviewed using the existing
+project skills (`selfhost-operations`, `openclaw-management`, `mcp-management`,
+`openshell-management`) plus the yohpenclaw skills. No synchronization daemons,
+direct mounts, or new sync scripts are used; follow `../openclaw/README.md` →
+Reviewed deployment and reconciliation with selfhost.
 
 ## Getting started
 
@@ -126,10 +158,10 @@ into every container with `env_file: .env`.
    The provider sets `exposedByDefault: false`, so a `loadbalancer.server.port`
    label is required for Traefik to route to the container.
 
-> **.gitignore caveat:** the repo ignores `*` and tracks only `README.md`,
-> `.env.example`, `*.yml`, `litellm/config.yaml`, and `traefik/traefik.yml`.
-> Any new non-`.yml` file (including `.yaml` or shell scripts) stays untracked
-> until you add an explicit `!path` rule.
+> **.gitignore caveat:** the repo ignores `*` and tracks only explicit allowlist
+> paths in `.gitignore`. Any new non-`.yml` file (including `.yaml` or shell
+> scripts) stays untracked until you add a narrow explicit `!path` rule; never
+> allowlist secrets, runtime state, personal data, backups, or migration evidence.
 
 ## DNS
 
@@ -143,3 +175,22 @@ Cloudflare `A`/`AAAA` records for `home.<zone>` and `*.home.<zone>`.
 currently set to `vaapi`; change the `service:` key to `nvenc`, `quicksync`,
 `rkmpp`, or `cpu` for other GPUs. See `immich.hwaccel.ml.yml` for accelerated
 machine-learning inference.
+
+## Operations and agent guidance
+
+- `AGENTS.md` — repository instructions, safety boundaries, architecture map,
+  and documentation index.
+- `.opencode/skills/` — project-local OpenCode skills:
+  - `selfhost-operations` — Compose, networks, secrets, upgrades, verification,
+    backups, and rollback.
+  - `mcp-management` — MCP services, OpenClaw registrations, tool filters, and
+    caller policy.
+  - `openclaw-management` — Gateway config, agents, maintenance, and backups.
+  - `openshell-management` — OpenShell gateway, policies, sandboxes, and
+    rollback.
+- `openshell/README.md` — OpenShell architecture, compatibility, validation,
+  and rollback reference.
+- `opencode-mcp-guard/README.md` — coding-delegation guard architecture, caller
+  authentication, and policy boundaries.
+- `openclaw/trusted/` — trusted-boundary READMEs and controlled cutover,
+  maintenance-window, verification, and rollback runbooks.

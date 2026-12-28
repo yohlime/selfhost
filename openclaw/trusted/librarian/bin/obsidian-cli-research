@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""Immutable launcher for the hardened obsidian-cli-research read wrapper."""
+
+import hashlib
+import os
+import stat
+import sys
+import types
+
+TRUSTED_LIBRARY = "/opt/openclaw-trusted/librarian/lib/obsidian_broker.py"
+LIB_SHA256 = "896980260b5449076e9aab0b52fe2f7393c023db5e26bd4b1c5121f4fdefac41"
+MAX_LIBRARY_BYTES = 4 * 1024 * 1024
+
+
+def _load_library():
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(TRUSTED_LIBRARY, flags)
+    except OSError as exc:
+        raise RuntimeError(f"trusted library unavailable: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise RuntimeError("trusted library must be a single-link regular file")
+        if st.st_size > MAX_LIBRARY_BYTES:
+            raise RuntimeError("trusted library exceeds size limit")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        data = b"".join(chunks)
+    finally:
+        os.close(fd)
+    if hashlib.sha256(data).hexdigest() != LIB_SHA256:
+        raise RuntimeError("trusted library SHA-256 mismatch")
+    module = types.ModuleType("librarian_obsidian_broker")
+    module.__file__ = TRUSTED_LIBRARY
+    sys.modules[module.__name__] = module
+    exec(compile(data, TRUSTED_LIBRARY, "exec"), module.__dict__)
+    return module
+
+
+def main():
+    try:
+        module = _load_library()
+    except Exception as exc:
+        sys.stderr.write(f"obsidian-cli-research: {exc}\n")
+        return 78
+    config = module.BrokerConfig(
+        source="obsidian-cli-research",
+        version=module.VERSION,
+        vault="/home/node/obsidian",
+        roots=("/home/node/obsidian/research",),
+        audit_dir="/home/node/.openclaw/librarian-audit",
+        cli_path="/usr/local/bin/obsidian",
+    )
+    return module.run_entrypoint(config, sys.argv[1:])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

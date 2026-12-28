@@ -1,0 +1,93 @@
+{
+  "_comment": "Invented synthetic fixture only — no real health data.",
+  "dates": {
+    "2026-01-15": {
+      "get_sleep_summary": {
+        "sleep_hours": 7.25,
+        "sleep_score": 81,
+        "deep_sleep_percent": 21.5,
+        "rem_sleep_percent": 22.0,
+        "awake_seconds": 540,
+        "avg_overnight_hrv": 47.5,
+        "sleep_end": 1768438800000
+      },
+      "get_hrv_data": { "hrvSummary": { "lastNightAvg": 47.5 } },
+      "get_heart_rates_summary": { "resting_heart_rate_bpm": 58 },
+      "get_stats": {
+        "total_steps": 8123,
+        "active_calories": 412,
+        "avg_stress_level": 31,
+        "body_battery_highest": 88,
+        "body_battery_lowest": 24,
+        "body_battery_current": 61
+      }
+    },
+    "2026-01-14": {
+      "get_sleep_summary": {
+        "sleep_hours": 6.75,
+        "sleep_score": 74,
+        "deep_sleep_percent": 18.0,
+        "rem_sleep_percent": 20.5,
+        "awake_seconds": 900,
+        "avg_overnight_hrv": 43.0,
+        "sleep_end": 1768352400000
+      },
+      "get_hrv_data": { "hrvSummary": { "lastNightAvg": 43.0 } },
+      "get_heart_rates_summary": { "resting_heart_rate_bpm": 60 },
+      "get_stats": {
+        "total_steps": 6400,
+        "active_calories": 300,
+        "avg_stress_level": 38,
+        "body_battery_highest": 80,
+        "body_battery_lowest": 20,
+        "body_battery_current": 55
+      }
+    }
+  },
+  "get_activities_by_date": [
+    {
+      "activityId": "syn-act-1",
+      "startTimeLocal": "2026-01-14 18:30:00",
+      "type": "strength_training",
+      "duration_seconds": 1830,
+      "distance_meters": 0,
+      "avg_hr_bpm": 112,
+      "name": "Strength"
+    }
+  ],
+  "get_activity_exercise_sets": {
+    "syn-act-1": {
+      "exerciseSets": [
+        { "setType": "ACTIVE", "repetitionCount": 8, "weight": 40000, "duration": 35.5, "exercises": [{ "name": "BARBELL_BENCH_PRESS" }] },
+        { "setType": "REST", "duration": 90 },
+        { "setType": "ACTIVE", "repetitionCount": 10, "weight": -1, "duration": 32.0, "exercises": [{ "name": "PUSH_UP" }] },
+        { "setType": "REST", "duration": 75 },
+        { "setType": "ACTIVE", "repetitionCount": 12, "weight": 20500, "duration": 40.0, "exercises": [{ "name": "DUMBBELL_ROW" }] }
+      ]
+    }
+  },
+  "google_weight_cli": {
+    "data": {
+      "dataPoints": [
+        {
+          "weightGrams": 70500,
+          "sampleTime": {
+            "physicalTime": "2026-01-15T07:15:00+08:00",
+            "civilTime": { "date": { "year": 2026, "month": 1, "day": 15 } }
+          },
+          "dataSource": { "platform": "SYNTHETIC", "recordingMethod": "TEST" },
+          "name": "synthetic-weight"
+        },
+        {
+          "weightGrams": 70000,
+          "sampleTime": {
+            "physicalTime": "2025-12-01T07:15:00+08:00",
+            "civilTime": { "date": { "year": 2025, "month": 12, "day": 1 } }
+          },
+          "dataSource": { "platform": "SYNTHETIC", "recordingMethod": "TEST" },
+          "name": "synthetic-older-weight"
+        }
+      ]
+    }
+  }
+}

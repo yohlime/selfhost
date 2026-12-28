@@ -1,0 +1,30 @@
+# Research-only OpenShell sandbox policy.
+# Deny-by-default network: no network_policies are declared, so the sandbox has
+# no outbound destinations. OpenAlex remains Gateway-hosted allowlist exec.
+# Filesystem access is limited to the writable mirrored workspace roots and
+# /tmp; system/runtime paths and the helper location are read-only. Landlock is
+# a hard requirement; process identity is the image's non-root uid/gid 1000.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /lib64
+    - /etc
+    - /proc
+    - /dev/urandom
+    - /home/node/.config/bin
+  read_write:
+    - /sandbox
+    - /tmp
+    - /dev/null
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"

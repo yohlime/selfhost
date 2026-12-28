@@ -1,0 +1,32 @@
+#!/bin/sh
+# Read-only OpenAlex API helper for the OpenClaw research agent.
+# Uses the OPENALEX_API_KEY egress sentinel injected by OpenClaw; the value is
+# substituted only for api.openalex.org by the Gateway secret egress proxy.
+set -eu
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: openalex <api-path[?query]>" >&2
+  exit 2
+fi
+
+p="$1"
+case "$p" in
+  /*) ;;
+  *) p="/$p" ;;
+esac
+case "$p" in
+  *$'\n'*|*$'\r'*)
+    echo "invalid path: newlines are not allowed" >&2
+    exit 2
+    ;;
+esac
+
+if [ -z "${OPENALEX_API_KEY:-}" ]; then
+  echo "OpenAlex credential is unavailable in this execution environment." >&2
+  exit 3
+fi
+
+exec curl --silent --show-error --max-time 45 --globoff \
+  -H "Authorization: Bearer ${OPENALEX_API_KEY}" \
+  -H "Accept: application/json" \
+  "https://api.openalex.org${p}"

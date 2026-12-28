@@ -1,0 +1,4 @@
+measurement_id,date,weight_kg,time_local,measurement_context,source_type,source_reference,notes
+syn-w-1,2026-01-15,70.5,07:15,morning synthetic,synthetic_fixture,test weight,body fat ~20.5%
+syn-w-2,2026-01-16,70.1,,morning synthetic,synthetic_fixture,test weight,
+syn-bad-1,2026-01-17,,07:00,morning synthetic,synthetic_fixture,empty weight,

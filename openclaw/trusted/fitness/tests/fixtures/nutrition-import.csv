@@ -1,0 +1,7 @@
+record_id,date,record_type,meal,food_name,quantity,unit,protein_g,calories_kcal_min,calories_kcal_max,carbs_g,fat_g,estimate_status,source_type,source_reference,notes,day_log_status
+syn-food-1,2026-01-15,food,breakfast,Synthetic Oats,80,g,9.6,280,300,54,6,estimated,synthetic_fixture,test ref,Invented fixture row,incomplete
+syn-sup-1,2026-01-15,supplement,breakfast,Synthetic Protein Water,1,serving,15.0,90,90,2,0,label,synthetic_fixture,test label,Invented fixture row,incomplete
+syn-mt-1,2026-01-15,meal_total,breakfast,,80,g,24.6,370,390,56,6,estimated,synthetic_fixture,test summary,Invented fixture summary,incomplete
+syn-dt-1,2026-01-15,daily_total,ALL,,80,g,24.6,370,390,56,6,estimated,synthetic_fixture,test daily summary,Invented fixture daily total,incomplete
+syn-dn-1,2026-01-15,day_note,,,,,,,,,,,,synthetic_fixture,test day note,Invented day note,incomplete
+syn-food-2,2026-01-16,food,dinner,Synthetic Lentil Bowl,250,g,20.0,,,40,8,estimated,synthetic_fixture,test missing calories,Invented fixture row,

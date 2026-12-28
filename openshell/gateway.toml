@@ -1,0 +1,46 @@
+# OpenShell v0.1.11 gateway configuration for the selfhost Research sandbox pilot.
+# All credentials/keys are generated into the same-path state bind mount; no
+# secrets live in this file. Host and container path roots match because the
+# rootless Podman driver resolves bind sources on the host.
+
+[openshell]
+version = 2
+
+[openshell.gateway]
+name = "selfhost"
+bind_address = "0.0.0.0:8443"
+log_level = "info"
+compute_driver = "podman"
+driver_dir = "/usr/libexec/openshell"
+disable_tls = false
+guest_tls_ca = "/data/yoh268/docker/selfhost/openshell/state/tls/ca.crt"
+
+[openshell.gateway.tls]
+cert_path = "/data/yoh268/docker/selfhost/openshell/state/tls/server/tls.crt"
+key_path = "/data/yoh268/docker/selfhost/openshell/state/tls/server/tls.key"
+client_ca_path = "/data/yoh268/docker/selfhost/openshell/state/tls/ca.crt"
+
+[openshell.gateway.mtls_auth]
+enabled = true
+operator_enabled = false
+
+[openshell.gateway.auth]
+allow_unauthenticated_users = false
+
+[openshell.gateway.gateway_jwt]
+signing_key_path = "/data/yoh268/docker/selfhost/openshell/state/tls/jwt/signing.pem"
+public_key_path = "/data/yoh268/docker/selfhost/openshell/state/tls/jwt/public.pem"
+kid_path = "/data/yoh268/docker/selfhost/openshell/state/tls/jwt/kid"
+gateway_id = "openshell-selfhost"
+
+[openshell.drivers.podman]
+socket_path = "/run/user/1000/podman/podman.sock"
+network_name = "openshell"
+image_pull_policy = "if_not_present"
+grpc_endpoint = "https://127.0.0.1:8443"
+ssh_socket_path = "/run/openshell/ssh.sock"
+default_image = "localhost/openshell-research-sandbox:0.1.11"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11"
+supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11"
+sandbox_pids_limit = 512
+enable_bind_mounts = false

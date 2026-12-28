@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run the pinned OpenShell CLI with only the mounted OpenClaw gateway client
+# registration/mTLS bundle. Keeps OpenClaw's own ~/.config untouched and works
+# with the client registration directory mounted read-only.
+set -eu
+: "${OPENCLAW_OPENSHELL_XDG_CONFIG_HOME:=/etc/openclaw-openshell}"
+export XDG_CONFIG_HOME="$OPENCLAW_OPENSHELL_XDG_CONFIG_HOME"
+exec /usr/local/bin/openshell "$@"
