@@ -1,0 +1,54 @@
+--- a/tools.go
++++ b/tools.go
+@@ -1,6 +1,11 @@
+ package main
+ 
+ import (
++	"log"
++	"os"
++	"sort"
++	"strings"
++
+ 	"github.com/mark3labs/mcp-go/mcp"
+ 	"github.com/mark3labs/mcp-go/server"
+ )
+@@ -935,8 +940,38 @@
+ 		},
+ 	}
+ 
+-	// Register all tools
++	allowed := allowedToolSet()
+ 	for _, toolDef := range tools {
++		if _, ok := allowed[toolDef.Tool.Name]; !ok {
++			continue
++		}
+ 		mcpServer.AddTool(toolDef.Tool, toolDef.Handler)
++		delete(allowed, toolDef.Tool.Name)
+ 	}
++	if len(allowed) != 0 {
++		unknown := make([]string, 0, len(allowed))
++		for name := range allowed {
++			unknown = append(unknown, name)
++		}
++		sort.Strings(unknown)
++		log.Fatalf("MCP_TOOLS_ALLOW contains unknown tool(s): %s", strings.Join(unknown, ", "))
++	}
++}
++
++func allowedToolSet() map[string]struct{} {
++	raw := strings.TrimSpace(os.Getenv("MCP_TOOLS_ALLOW"))
++	if raw == "" {
++		log.Fatal("MCP_TOOLS_ALLOW is required")
++	}
++	allowed := make(map[string]struct{})
++	for _, name := range strings.Split(raw, ",") {
++		name = strings.TrimSpace(name)
++		if name != "" {
++			allowed[name] = struct{}{}
++		}
++	}
++	if len(allowed) == 0 {
++		log.Fatal("MCP_TOOLS_ALLOW must list at least one tool")
++	}
++	return allowed
+ }

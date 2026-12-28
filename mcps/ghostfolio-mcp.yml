@@ -1,0 +1,15 @@
+services:
+  ghostfolio-mcp:
+    image: ghcr.io/mhajder/ghostfolio-mcp:1.8.2
+    container_name: ghostfolio-mcp
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./ghostfolio-mcp/.env
+    environment:
+      TZ: ${TZ}
+    depends_on:
+      ghostfolio:
+        condition: service_healthy
+    networks:
+      - yohnet

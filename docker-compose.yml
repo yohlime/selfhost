@@ -15,14 +15,16 @@ include:
   - miniflux.yml
   - openclaw.yml
   - opencode.yml
-  - garmin.yml
+  - openshell.yml
+  - youtube-transcript.yml
   - longmemory.yml
   - vert.yml
   - dawarich.yml
   - yamtrack.yml
   - blog.yml
   - monitor.yml
-  - cloudflared.yml
+  - mcp.yml
+  - bridges.yml
   - arr.yml
   - media.yml
 
@@ -45,6 +47,7 @@ services:
     networks:
       yohnet:
         ipv4_address: 10.0.0.2
+      workspace-mcp-backend: {}
     labels:
       - traefik.enable=true
       - traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN}`)
@@ -103,3 +106,43 @@ networks:
           gateway: 10.0.0.1
           # Dynamic containers get .128-.254; .2 is reserved for Traefik.
           ip_range: 10.0.0.128/25
+  workspace-mcp-backend:
+    name: workspace-mcp-backend
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+  openclaw-guard:
+    name: openclaw-guard
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+          gateway: 172.31.0.1
+          ip_range: 172.31.0.128/25
+  opencode-guard:
+    name: opencode-guard
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+          gateway: 172.29.0.1
+  openshell-backend:
+    name: openshell-backend
+    # Dedicated private bridge (not Docker-internal: Docker ignores published
+    # ports on all-internal networks). Only 127.0.0.1:8443 is published; there
+    # is no public ingress.
+    driver: bridge
+    ipam:
+      config:
+        # Reserve .2 for openshell-gateway; dynamic peers (OpenClaw) allocate
+        # only in the upper half to avoid accidental collisions.
+        - subnet: 172.28.0.0/24
+          gateway: 172.28.0.1
+          ip_range: 172.28.0.128/25
+  youtube-transcript-egress:
+    name: youtube-transcript-egress
+    driver: bridge

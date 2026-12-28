@@ -1,0 +1,61 @@
+# Karakeep MCP connector, included by root Compose through mcp.yml.
+#
+# Sidecar for the existing OpenClaw `karakeep` MCP registration; joins the
+# root `openclaw-guard` network (for clients) and `yohnet` (to reach
+# http://karakeep:3000). No host ports, Traefik labels, Docker socket or
+# writable host mounts.
+#
+# Host-only secret files (directory 0700, files 0600; never commit/print):
+#   karakeep-mcp-secrets/api-key       -> /run/secrets/karakeep_api_key
+#   karakeep-mcp-secrets/bearer-token  -> /run/secrets/karakeep_mcp_bearer_token
+
+services:
+  karakeep-mcp:
+    build:
+      context: ./karakeep-mcp
+      dockerfile: Dockerfile
+    # Local-only build tag, not an upstream image reference.
+    image: localhost/karakeep-mcp:staged
+    container_name: karakeep-mcp
+    init: true
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=1777
+    environment:
+      HOME: /tmp
+      NODE_ENV: production
+      KARAKEEP_API_ADDR: http://karakeep:3000
+      KARAKEEP_API_KEY_FILE: /run/secrets/karakeep_api_key
+      KARAKEEP_MCP_BEARER_TOKEN_FILE: /run/secrets/karakeep_mcp_bearer_token
+      KARAKEEP_MCP_BIND_HOST: "0.0.0.0"
+    secrets:
+      - karakeep_api_key
+      - karakeep_mcp_bearer_token
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 1024
+    networks:
+      - openclaw-guard
+      - yohnet
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+    stop_grace_period: 10s
+
+secrets:
+  karakeep_api_key:
+    file: ./karakeep-mcp-secrets/api-key
+  karakeep_mcp_bearer_token:
+    file: ./karakeep-mcp-secrets/bearer-token

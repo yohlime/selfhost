@@ -1,0 +1,31 @@
+services:
+  workspace-mcp-auth:
+    image: caddy:2.11.9-alpine
+    container_name: workspace-mcp-auth
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    depends_on:
+      workspace-mcp:
+        condition: service_healthy
+    env_file:
+      - ./workspace-mcp-auth/.env
+    environment:
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      XDG_DATA_HOME: /tmp/caddy-data
+    volumes:
+      - ./workspace-mcp-auth/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - openclaw-guard
+      - workspace-mcp-backend
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:8080/healthz | grep -q '^ok$'",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

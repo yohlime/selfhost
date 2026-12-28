@@ -1,0 +1,27 @@
+{
+  "openCodeBaseUrl": "http://opencode:4096",
+  "agent": "claw",
+  "providerID": "opencode-go",
+  "modelID": "deepseek-v4.1-flash",
+  "mcpVersion": "4.0.0",
+  "expectedAgentFile": "expected-claw.json",
+  "stateFile": "/var/lib/opencode-mcp-guard/state.json",
+  "preflightTimeoutMs": 5000,
+  "callers": {
+    "main": {
+      "allowedProjects": [
+        "/home/yohlime/workdir/claw-synthetic-test",
+        "/home/yohlime/workdir/claw-selfhost-staging"
+      ],
+      "defaultProject": "/home/yohlime/workdir/claw-synthetic-test",
+      "taskStore": "/var/lib/opencode-mcp-guard/tasks"
+    },
+    "research": {
+      "allowedProjects": [
+        "/home/yohlime/workdir/claw-synthetic-test"
+      ],
+      "defaultProject": "/home/yohlime/workdir/claw-synthetic-test",
+      "taskStore": "/var/lib/opencode-mcp-guard/tasks-research"
+    }
+  }
+}

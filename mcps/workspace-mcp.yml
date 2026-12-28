@@ -1,0 +1,45 @@
+services:
+  workspace-mcp:
+    image: ghcr.io/taylorwilsdon/google_workspace_mcp:2.10.2@sha256:e245aad8ef09e3408eec2e81e81ebbbfecb276edce4bfa49d473b7a6a382ca6f
+    container_name: workspace-mcp
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    # The image entrypoint is /bin/sh -c; override it so command args map directly to main.py.
+    entrypoint: ["/app/.venv/bin/python", "/app/main.py"]
+    command:
+      - "--transport"
+      - "streamable-http"
+      - "--tools"
+      - "calendar"
+      - "--read-only"
+      - "--tool-tier"
+      - "extended"
+      - "--single-user"
+    env_file:
+      - ./workspace-mcp/.env
+    environment:
+      MCP_ENABLE_OAUTH21: "false"
+      WORKSPACE_MCP_HOST: "0.0.0.0"
+      WORKSPACE_MCP_PORT: "8000"
+      GOOGLE_OAUTH_REDIRECT_URI: "https://gcal-mcp.${DOMAIN}/oauth2callback"
+      WORKSPACE_MCP_CREDENTIALS_DIR: "/data/credentials"
+      WORKSPACE_MCP_DISABLE_LOCAL_FILES: "true"
+      WORKSPACE_MCP_ALLOWED_HOSTS: "workspace-mcp,gcal-mcp.${DOMAIN}"
+    volumes:
+      - ./workspace-mcp/data:/data
+    networks:
+      - workspace-mcp-backend
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=workspace-mcp-backend
+      - "traefik.http.routers.gcal-mcp.rule=Host(`gcal-mcp.${DOMAIN}`) && Path(`/oauth2callback`)"
+      - traefik.http.routers.gcal-mcp.entrypoints=websecure
+      - traefik.http.routers.gcal-mcp.tls.certresolver=letsencrypt
+      - traefik.http.services.gcal-mcp.loadbalancer.server.port=8000

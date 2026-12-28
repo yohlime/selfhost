@@ -1,0 +1,37 @@
+{
+  "port": 8765,
+  "host": "172.31.0.2",
+  "logLevel": "info",
+  "outputTransport": "streamableHttp",
+  "stateful": true,
+  "healthEndpoint": "/healthz",
+  "healthCheck": "gateway",
+  "mcpServers": {
+    "main": {
+      "command": "node",
+      "args": [
+        "/opt/opencode-mcp-guard/guard.mjs",
+        "--config",
+        "/opt/opencode-mcp-guard/config.json"
+      ],
+      "env": {
+        "OPENCODE_GUARD_CALLER_ID": "main"
+      },
+      "path": "/",
+      "apiKeyFile": "/run/secrets/mcp-api-key-main"
+    },
+    "research": {
+      "command": "node",
+      "args": [
+        "/opt/opencode-mcp-guard/guard.mjs",
+        "--config",
+        "/opt/opencode-mcp-guard/config.json"
+      ],
+      "env": {
+        "OPENCODE_GUARD_CALLER_ID": "research"
+      },
+      "path": "/research",
+      "apiKeyFile": "/run/secrets/mcp-api-key-research"
+    }
+  }
+}

@@ -19,19 +19,16 @@ services:
     ports:
       - "19988:19988"
     volumes:
-      - ./opencode/config/opencode:/home/yohlime/.config/opencode
-      - ./opencode/config/browse:/home/yohlime/.config/browse
-      - ./opencode/local/share/opencode:/home/yohlime/.local/share/opencode
-      - ./opencode/local/share/browse:/home/yohlime/.local/share/browse
-      - ./opencode/local/state/opencode:/home/yohlime/.local/state/opencode
-      - ./opencode/local/state/browse:/home/yohlime/.local/state/browse
-      - ./opencode/local/cache/opencode:/home/yohlime/.cache/opencode
-      - ./opencode/local/cache/browse:/home/yohlime/.cache/browse
+      - ./opencode/config:/home/yohlime/.config
+      - ./opencode/local:/home/yohlime/.local
+      - ./opencode/cache:/home/yohlime/.cache
+      - ./opencode/npm:/home/yohlime/.npm
       - /data/yoh268/docker/selfhost:/data/yoh268/docker/selfhost
       - /home/yohlime/.dotfiles:/home/yohlime/.dotfiles
       - /home/yohlime/workdir:/home/yohlime/workdir
     networks:
       - yohnet
+      - opencode-guard
     labels:
       - traefik.enable=true
       - traefik.http.routers.opencode.rule=Host(`opencode.${DOMAIN}`)

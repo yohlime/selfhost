@@ -1,0 +1,17 @@
+{
+  "name": "opencode-mcp-guard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic stdio guard for opencode-mcp@4.0.0 against the shared OpenCode 2.6.3 server.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "opencode-mcp": "4.0.0",
+    "supergateway": "4.5.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  }
+}

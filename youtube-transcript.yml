@@ -1,0 +1,61 @@
+# Phase C1 YouTube transcript-helper service.
+#
+# Integrated through the main docker-compose.yml include list. No ports are
+# published. The service is attached to the existing internal openclaw-guard
+# network (private OpenClaw Gateway communication only; no OpenClaw tool or
+# credential registration is performed) plus a dedicated outbound bridge for
+# YouTube egress.
+#
+# Secret file convention (outside git, mode 0700 dir / 0600 file):
+#   youtube-transcript-secrets/api-token
+
+services:
+  youtube-transcript:
+    image: localhost/youtube-transcript:0.1.0-py3.12-ytapi1.2.6
+    build:
+      context: ./youtube-transcript
+      dockerfile: Dockerfile
+    container_name: youtube-transcript
+    init: true
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=1777
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      YOUTUBE_TRANSCRIPT_API_TOKEN_FILE: /run/secrets/youtube-transcript-api-token
+    volumes:
+      - ./youtube-transcript-secrets/api-token:/run/secrets/youtube-transcript-api-token:ro
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 1024
+    networks:
+      - openclaw-guard
+      - youtube-transcript-egress
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+    stop_grace_period: 10s

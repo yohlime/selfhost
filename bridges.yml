@@ -1,0 +1,7 @@
+include:
+  - path: bridges/opencode-mcp-guard.yml
+    project_directory: .
+  - path: bridges/workspace-mcp-auth.yml
+    project_directory: .
+  - path: bridges/cloudflared.yml
+    project_directory: .

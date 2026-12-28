@@ -1,0 +1,47 @@
+# Miniflux MCP connector, included by root Compose through mcp.yml.
+#
+# Pinned upstream tssujt/miniflux-mcp v0.9.1 (4129c17ba772f27146c99b439530faf18498b968)
+# with a local server-side eight-tool allowlist patch.
+#
+# Host-only secret file (mode 0600, ignored by Git):
+#   miniflux-mcp/.env -> MINIFLUX_URL, MINIFLUX_API_KEY, MCP_AUTH_TOKEN,
+#                        MCP_TRANSPORT, MCP_HTTP_ADDR, MCP_HTTP_PATH, MCP_TOOLS_ALLOW
+#
+# Sidecar joins openclaw-guard (OpenClaw clients) and yohnet (Miniflux).
+# No host ports, Traefik routes, Supergateway or auth proxy.
+
+services:
+  miniflux-mcp:
+    build:
+      context: ./miniflux-mcp
+      dockerfile: Dockerfile
+    image: localhost/miniflux-mcp:v0.9.1-4129c17
+    container_name: miniflux-mcp
+    init: true
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=1777
+    env_file:
+      - ./miniflux-mcp/.env
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 1024
+    networks:
+      - openclaw-guard
+      - yohnet
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+    stop_grace_period: 10s

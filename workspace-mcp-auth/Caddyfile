@@ -1,0 +1,24 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	@health path /healthz
+	handle @health {
+		respond "ok" 200
+	}
+
+	@authorized header Authorization "Bearer {$WORKSPACE_MCP_AUTH_TOKEN}"
+	handle @authorized {
+		reverse_proxy workspace-mcp:8000 {
+			header_up Host workspace-mcp:8000
+			header_up -Authorization
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond "Unauthorized" 401
+	}
+}

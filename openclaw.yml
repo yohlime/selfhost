@@ -1,6 +1,13 @@
 services:
   openclaw-gateway:
-    image: ${OPENCLAW_IMAGE:-openclaw:local}
+    # OpenClaw runtime image extended with the pinned OpenShell CLI.
+    image: openclaw-openshell:${OPENCLAW_VERSION}-${OPENSHELL_VERSION}
+    build:
+      context: ./openshell/image/openclaw-gateway
+      args:
+        OPENCLAW_BASE_IMAGE: ${OPENCLAW_IMAGE}:${OPENCLAW_VERSION}
+        OPENSHELL_VERSION: ${OPENSHELL_VERSION}
+        OPENSHELL_CLI_SHA256: ${OPENSHELL_CLI_SHA256}
     container_name: openclaw-gateway
     environment:
       HOME: /home/node
@@ -16,6 +23,22 @@ services:
       - /home/yohlime/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:/home/node/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:ro
       - /run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run:/run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run
       - /home/yohlime/Documents/obsidian:/home/yohlime/Documents/obsidian:rw
+      # Private OpenShell client registration/mTLS and sandbox policy mounts.
+      - ./openshell/openclaw-client:/etc/openclaw-openshell:ro
+      - ./openshell/openclaw-known-hosts:/etc/openclaw-openshell/openshell/known_hosts:rw
+      - ./openshell/policies/research-policy.yaml:/etc/openclaw-openshell-policy.yaml:ro
+      # Operator-controlled trusted availability evaluator (read-only).
+      - ./openclaw/trusted/availability:/opt/openclaw-trusted/availability:ro
+      # Operator-controlled trusted Librarian wrappers and library (read-only).
+      # Per-file read-only mounts preserve the three existing invocation paths
+      # without hiding unrelated helpers (such as openalex) in .config/bin.
+      - ./openclaw/trusted/librarian:/opt/openclaw-trusted/librarian:ro
+      - ./openclaw/trusted/librarian/bin/obsidian-study:/home/node/.config/bin/obsidian-study:ro
+      - ./openclaw/trusted/librarian/bin/obsidian-research:/home/node/.config/bin/obsidian-research:ro
+      - ./openclaw/trusted/librarian/bin/obsidian-cli-research:/home/node/.config/bin/obsidian-cli-research:ro
+      # Operator-controlled trusted fitness code (read-only) and authoritative health data.
+      - ./openclaw/trusted/fitness:/opt/openclaw-trusted/fitness:ro
+      - ./openclaw/fitness-data:/opt/openclaw-fitness-data:rw
     init: true
     restart: unless-stopped
     # Traefik reaches the gateway over yohnet at the container IP:18789.
@@ -34,6 +57,8 @@ services:
       ]
     networks:
       - yohnet
+      - openclaw-guard
+      - openshell-backend
     env_file:
       - openclaw/.env
     labels:
@@ -42,29 +67,3 @@ services:
       - traefik.http.routers.openclaw.entrypoints=websecure
       - traefik.http.routers.openclaw.tls.certresolver=letsencrypt
       - traefik.http.services.openclaw.loadbalancer.server.port=${OPENCLAW_GATEWAY_PORT}
-
-  openclaw-cli:
-    image: ${OPENCLAW_IMAGE:-openclaw:local}
-    profiles: ["cli"]
-    container_name: openclaw-cli
-    environment:
-      HOME: /home/node
-      TERM: xterm-256color
-      BROWSER: echo
-      XDG_RUNTIME_DIR: /run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run
-    volumes:
-      - ${OPENCLAW_CONFIG_DIR}:/home/node/.openclaw
-      - ${OPENCLAW_WORKSPACE_DIR}:/home/node/.openclaw/workspace
-      - ./google-health:/home/node/.google-health-mcp
-      - /home/yohlime/.local/bin/obsidian:/usr/local/bin/obsidian:ro
-      - /home/yohlime/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:/home/node/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json:ro
-      - /run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run:/run/user/1000/.flatpak/md.obsidian.Obsidian/xdg-run
-      - /home/yohlime/Documents/obsidian:/home/yohlime/Documents/obsidian:rw
-    stdin_open: true
-    tty: true
-    init: true
-    entrypoint: ["node", "dist/index.js"]
-    networks:
-      - yohnet
-    env_file:
-      - openclaw/.env

@@ -1,0 +1,11 @@
+include:
+  - path: mcps/ghostfolio-mcp.yml
+    project_directory: .
+  - path: mcps/workspace-mcp.yml
+    project_directory: .
+  - path: mcps/garmin.yml
+    project_directory: .
+  - path: mcps/karakeep-mcp.yml
+    project_directory: .
+  - path: mcps/miniflux-mcp.yml
+    project_directory: .

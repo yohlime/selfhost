@@ -1,0 +1,53 @@
+services:
+  opencode-mcp-guard:
+    # Pinned Node runtime for the stdio guard and its pinned HTTP bridge.
+    image: node:22.20.0-alpine
+    container_name: opencode-mcp-guard
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    # The root filesystem and guard package are read-only; only the private
+    # state/task volume is writable.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    environment:
+      HOME: /var/lib/opencode-mcp-guard
+      TMPDIR: /tmp
+    # Contains ONLY OPENCODE_SERVER_PASSWORD. OpenClaw never receives this file.
+    env_file:
+      - ./opencode-mcp-guard-secrets/opencode.env
+    volumes:
+      - ./opencode-mcp-guard:/opt/opencode-mcp-guard:ro
+      - /home/yohlime/workdir/claw-synthetic-test:/home/yohlime/workdir/claw-synthetic-test:ro
+      # Sanitized Claw staging workspace: reviewed secret-free files only, no symlinks.
+      - /home/yohlime/workdir/claw-selfhost-staging:/home/yohlime/workdir/claw-selfhost-staging:ro
+      - ./opencode-mcp-guard-state:/var/lib/opencode-mcp-guard:rw
+      - ./opencode-mcp-guard-secrets/mcp-api-key:/run/secrets/mcp-api-key-main:ro
+      - ./opencode-mcp-guard-secrets/mcp-api-key-research:/run/secrets/mcp-api-key-research:ro
+    command:
+      - /bin/sh
+      - -ec
+      - >
+        exec node /opt/opencode-mcp-guard/node_modules/supergateway/dist/index.js
+        --config /opt/opencode-mcp-guard/supergateway.json
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://172.31.0.2:8765/healthz',{signal:AbortSignal.timeout(2000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      openclaw-guard:
+        ipv4_address: 172.31.0.2
+      opencode-guard: {}

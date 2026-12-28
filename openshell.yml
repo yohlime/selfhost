@@ -1,0 +1,83 @@
+# OpenShell infrastructure for the selfhost stack.
+# Deploy only the openshell-* services; do not recreate OpenCode or OpenClaw
+# from this file. Rootless Podman on the host is the sandbox compute driver and
+# the rootful Docker compose stack runs only the trusted gateway control plane.
+#
+# Host prerequisites (checked by the Nushell runbook):
+#   - rootless Podman 5.x or newer (host confirmed: 6.1.4), cgroups v2, active socket
+#   - /run/user/1000/podman/podman.sock present
+#   - same-path state directory /data/yoh268/docker/selfhost/openshell/state
+#   - generated mTLS/JWT bundle under openshell/state/tls
+
+services:
+  openshell-init:
+    image: quay.io/ai-openshell/gateway:${OPENSHELL_VERSION}
+    profiles: ["openshell-init"]
+    restart: "no"
+    user: "1000:1000"
+    network_mode: "none"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /data/yoh268/docker/selfhost/openshell/state
+      XDG_DATA_HOME: /data/yoh268/docker/selfhost/openshell/state
+    command:
+      - generate-certs
+      - --output-dir
+      - /data/yoh268/docker/selfhost/openshell/state/tls
+      - --server-san
+      - openshell-gateway
+      - --server-san
+      - localhost
+      - --server-san
+      - 127.0.0.1
+    volumes:
+      - /data/yoh268/docker/selfhost/openshell/state:/data/yoh268/docker/selfhost/openshell/state:rw
+
+  openshell-gateway:
+    image: quay.io/ai-openshell/gateway:${OPENSHELL_VERSION}
+    container_name: openshell-gateway
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      # Trusted gateway only: permits connecting to the rootless Podman socket
+      # without relabeling /run/user/1000 or disabling SELinux globally.
+      - label=type:container_runtime_t
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=1777
+      - /run:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    environment:
+      HOME: /data/yoh268/docker/selfhost/openshell/state
+      XDG_DATA_HOME: /data/yoh268/docker/selfhost/openshell/state
+      XDG_STATE_HOME: /data/yoh268/docker/selfhost/openshell/state
+      OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
+      OPENSHELL_DB_URL: sqlite:/data/yoh268/docker/selfhost/openshell/state/gateway.db?mode=rwc
+      OPENSHELL_LOCAL_TLS_DIR: /data/yoh268/docker/selfhost/openshell/state/tls
+    # Explicit non-empty command overrides the image CMD; keeps the pinned
+    # gateway.toml settings and binds the gateway on port 8443.
+    command:
+      - --bind-address
+      - 0.0.0.0
+      - --port
+      - "8443"
+    volumes:
+      - /data/yoh268/docker/selfhost/openshell/state:/data/yoh268/docker/selfhost/openshell/state:rw
+      - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
+      # Rootless Podman API socket: trusted gateway control plane only.
+      - /run/user/1000/podman/podman.sock:/run/user/1000/podman/podman.sock:rw
+    ports:
+      # Loopback only: rootless Podman supervisor containers call back here.
+      # No public ingress; OpenClaw reaches the same port over openshell-backend.
+      - "127.0.0.1:8443:8443"
+    networks:
+      openshell-backend:
+        ipv4_address: 172.28.0.2
