@@ -15,7 +15,7 @@ services:
     env_file:
       - ./opencode/.env
     command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
-    working_dir: /data/yoh268/docker/selfhost
+    working_dir: /home/yohlime/workdir
     ports:
       - "19988:19988"
     volumes:
@@ -23,8 +23,6 @@ services:
       - ./opencode/local:/home/yohlime/.local
       - ./opencode/cache:/home/yohlime/.cache
       - ./opencode/npm:/home/yohlime/.npm
-      - /data/yoh268/docker/selfhost:/data/yoh268/docker/selfhost
-      - /home/yohlime/.dotfiles:/home/yohlime/.dotfiles
       - /home/yohlime/workdir:/home/yohlime/workdir
     networks:
       - yohnet
