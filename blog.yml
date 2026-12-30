@@ -2,6 +2,7 @@ services:
   portfolio:
     build:
       context: /home/yohlime/workdir/personal/portfolio
+    image: selfhost-portfolio:8dd58fe
     container_name: yohli.me
     restart: unless-stopped
     env_file:
@@ -18,7 +19,7 @@ services:
       - traefik.http.services.portfolio.loadbalancer.server.port=4321
 
   remark:
-    image: ghcr.io/umputun/remark42:latest
+    image: ghcr.io/umputun/remark42:v1.19.0@sha256:280d40b4d18f61e5ef256740f5ad14630f181f23fabce2f6ce53811b9a20e999
     restart: always
     container_name: "remark42"
     env_file:

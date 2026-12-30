@@ -1,6 +1,6 @@
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:2
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
     container_name: uptime-kuma
     restart: always
     environment:
@@ -18,7 +18,7 @@ services:
       - traefik.http.services.uptime-kuma.loadbalancer.server.port=3001
 
   beszel:
-    image: henrygd/beszel:latest
+    image: henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
     container_name: beszel
     restart: unless-stopped
     environment:
@@ -38,7 +38,7 @@ services:
       - traefik.http.services.beszel.loadbalancer.server.port=8090
 
   beszel-agent:
-    image: henrygd/beszel-agent:latest
+    image: henrygd/beszel-agent:0.21.2@sha256:343254226ae57a5cc6f8c23c755b1464730aba2abc7043116a2e222711ec6e1a
     container_name: beszel-agent
     restart: unless-stopped
     network_mode: host

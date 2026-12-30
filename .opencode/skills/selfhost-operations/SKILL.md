@@ -84,9 +84,78 @@ cut -d= -f1 .env | sort          # key names only; never print secret values
 
 ## Upgrades and maintenance
 
-- Version pins live in `.env` (`OPENCLAW_*`, `OPENSHELL_*`, image tags, etc.) and
-  are consumed by Compose, `scripts/upgrade-openclaw-openshell.sh`, and image
-  definitions. Do not hardcode versions or let images float silently.
+### Image version management
+
+- Active Compose images must use explicit immutable pins:
+  `registry/repo:exact-tag@sha256:<digest>` (or bare `repo@sha256:<digest>` only
+  when no version tag exists). Do not leave `:latest`, untagged, `:release`, or
+  major/minor-only tags in active service files. Shared images use one variable
+  in `.env`/`.env.example`; local builds get an explicit image tag (commit or
+  package version), never untagged or `staged`.
+- Audit active declarations and running drift:
+
+  ```sh
+  docker compose --profile '*' config --images | sort -u
+  docker ps --format '{{.Names}}\t{{.Image}}' | sort
+  ```
+
+  `--profile '*'` is required because some services (for example `cloudflared`)
+  are profiled. Investigate any container whose running image digest differs
+  from its declared pin, even if both show the same tag.
+
+- Check upgrades through Dockhand's API (read-only; never call Dockhand
+  update/batch-update endpoints or enable auto-update):
+
+  ```sh
+  DOCKHAND=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dockhand)
+  ENV_ID=$(curl -fsS "http://$DOCKHAND:3000/api/environments" | jq -r '.[] | select(.name == "Local") | .id')
+
+  # Cached results (no registry check):
+  curl -fsS "http://$DOCKHAND:3000/api/containers/pending-updates?env=$ENV_ID" | jq .
+
+  # Fresh registry digest + advisory SemVer check (rewrites Dockhand's cache):
+  curl -fsS -X POST -H 'Accept: application/json' \
+    "http://$DOCKHAND:3000/api/containers/check-updates?env=$ENV_ID" \
+    | jq -r '.results[] | select(.hasUpdate or .newerVersion)
+        | [.containerName, .imageName, (.hasUpdate // false),
+           (.pinnedToDigest // false), (.newerVersion.tag // ""),
+           (.newerVersion.bump // "")] | @tsv'
+  ```
+
+  `hasUpdate` reports digest drift for floating tags or moved digests behind
+  pinned tags. `newerVersion` is the advisory release tag for pinned versions
+  and is available only when global SemVer detection is enabled; verify:
+
+  ```sh
+  curl -fsS "http://$DOCKHAND:3000/api/settings/semver" | jq .
+  ```
+
+  Required advisory config: `enabled=true`, `maxBump=major`, `matchFlavor=true`,
+  `includePrerelease=false`, `rejectOlderImages=true`. Suggestions are advisory
+  only (Dockhand never rewrites Compose). Bare digest pins have no tag for SemVer
+  release discovery; tag them with a version when upgrading. Report local images
+  and `Registry denied access (401)` results separately, not as upgrades. If
+  Dockhand API auth is enabled later, pass a bearer token from a secret without
+  printing or committing it.
+
+- Update workflow:
+  1. Back up files/config/state the change touches.
+  2. Triage Dockhand results into patch/minor/major bumps and service risk;
+     review release notes and migrations before touching databases, auth,
+     ingress, storage, or `*arr` services.
+  3. Update all containers sharing an image or version variable together; set
+     the target `repo:tag@sha256:<digest>` pin.
+  4. Validate with `docker compose --profile '*' config --quiet`.
+  5. Recreate only affected services (`docker compose up -d --no-deps <service>`,
+     adding `--profile tunnel` where required); check dependent services when
+     `network_mode: service:*` or shared state is involved (for example
+     `gluetun_*` with `qbit`/`slskd`, `dawarich_app` with `dawarich_sidekiq`).
+  6. Verify health, logs, and core endpoints; then commit the pin changes.
+  7. Roll back with the previous pins/backup if verification fails.
+
+- Version pins live in `.env` (`OPENCLAW_*`, `OPENSHELL_*`, `REDIS_IMAGE`, image
+  tags, etc.) and are consumed by Compose, `scripts/upgrade-openclaw-openshell.sh`,
+  and image definitions. Do not hardcode versions or let images float silently.
 - Start with `scripts/upgrade-openclaw-openshell.sh check` (read-only). Its
   `sync` mode writes static pins and creates a backup; run it only during an
   approved maintenance window with the Gateway stopped, then follow

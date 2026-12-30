@@ -15,7 +15,7 @@ services:
       context: ./karakeep-mcp
       dockerfile: Dockerfile
     # Local-only build tag, not an upstream image reference.
-    image: localhost/karakeep-mcp:staged
+    image: localhost/karakeep-mcp:0.0.0-staging
     container_name: karakeep-mcp
     init: true
     restart: unless-stopped

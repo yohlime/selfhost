@@ -1,6 +1,6 @@
 services:
   snap-otter:
-    image: snapotter/snapotter:latest
+    image: snapotter/snapotter:2.4.0@sha256:98d34cf54e4063a475cd24f8b45d9948ea35e3cd96760124f698e3bd04f21819
     volumes:
       - ./snapotter/data:/data
       - ./snapotter/workspace:/tmp/workspace
@@ -22,7 +22,7 @@ services:
       - traefik.http.services.snapotter.loadbalancer.server.port=1349
 
   bentopdf:
-    image: ghcr.io/alam00000/bentopdf:latest
+    image: ghcr.io/alam00000/bentopdf:latest@sha256:beec9d0e0ccb96e59dbff6d26bd7c954c89c880a8c0be5c85004ecc707736516
     container_name: bentopdf
     restart: unless-stopped
     environment:

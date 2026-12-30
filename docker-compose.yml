@@ -30,7 +30,7 @@ include:
 
 services:
   traefik:
-    image: traefik:v3.6
+    image: traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
     container_name: traefik
     restart: unless-stopped
     ports:
@@ -61,7 +61,7 @@ services:
       - traefik.http.middlewares.tinyauth.forwardauth.authResponseHeaders=Remote-User,Remote-Groups,Remote-Email,Remote-Name
 
   dockhand:
-    image: fnsys/dockhand:latest
+    image: fnsys/dockhand:v1.0.61@sha256:c6ea8aaa6e07625af5eedc4ccabd69527ae7e76e13c6afe25e38c4819cd96f80
     container_name: dockhand
     restart: unless-stopped
     networks:
@@ -78,7 +78,7 @@ services:
       - traefik.http.services.dockhand.loadbalancer.server.port=3000
 
   postgres:
-    image: postgres:16
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     container_name: postgres
     restart: always
     environment:

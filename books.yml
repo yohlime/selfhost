@@ -3,6 +3,7 @@ services:
     build:
       context: ./repos/mayberry-branch
       dockerfile: Dockerfile
+    image: selfhost-mayberry:80a625b
     container_name: mayberry
     command: ["--daemon"]
     restart: unless-stopped
@@ -23,7 +24,7 @@ services:
       - traefik.http.services.mayberry.loadbalancer.server.port=1950
 
   bookorbit:
-    image: ghcr.io/bookorbit/bookorbit:latest
+    image: ghcr.io/bookorbit/bookorbit:3.13.0@sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898
     container_name: bookorbit
     restart: unless-stopped
     init: true
@@ -69,7 +70,7 @@ services:
       - traefik.http.services.bookorbit.loadbalancer.server.port=3000
 
   bookorbit-db:
-    image: pgvector/pgvector:pg18
+    image: pgvector/pgvector:1.0.0-pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     container_name: bookorbit-db
     restart: unless-stopped
     env_file:

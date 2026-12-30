@@ -1,6 +1,6 @@
 services:
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
     container_name: flaresolverr
     restart: unless-stopped
     environment:
@@ -10,7 +10,7 @@ services:
 
   prowlarr:
     container_name: prowlarr
-    image: ghcr.io/hotio/prowlarr
+    image: ghcr.io/hotio/prowlarr:release-3.1.0.5799@sha256:c178774008e480b4f6b0386062abee0ac1527d5602caf9b97dad2ec0891684ef
     environment:
       PUID: 1000
       PGID: 1000
@@ -31,7 +31,7 @@ services:
       - traefik.http.services.prowlarr.loadbalancer.server.port=9696
 
   profilarr:
-    image: ghcr.io/dictionarry-hub/profilarr:latest
+    image: ghcr.io/dictionarry-hub/profilarr:2.3.1@sha256:352e42dec74ecfd68d13bb198fbc6d9346e3a8c55003026e1814e59319a2176d
     container_name: profilarr
     volumes:
       - ./profilarr/config:/config
@@ -55,7 +55,7 @@ services:
       - traefik.http.services.profilarr.loadbalancer.server.port=6868
 
   parser:
-    image: ghcr.io/dictionarry-hub/profilarr-parser:latest
+    image: ghcr.io/dictionarry-hub/profilarr-parser:2.3.1@sha256:234084df7037e76b98c66f5ab220dc0d10ef8f34145ded57b9af257f057bdda6
     container_name: profilarr-parser
     expose:
       - "5000"
@@ -64,7 +64,7 @@ services:
 
   radarr:
     container_name: radarr
-    image: ghcr.io/hotio/radarr:latest
+    image: ghcr.io/hotio/radarr:release-7.0.3.10918@sha256:58ab6945ec7fff65be992efac57ba66c651ebe670a74a5f732633a894ed93db6
     environment:
       PUID: 1000
       PGID: 1000
@@ -90,7 +90,7 @@ services:
 
   sonarr:
     container_name: sonarr
-    image: ghcr.io/hotio/sonarr:latest
+    image: ghcr.io/hotio/sonarr:release-4.0.20.3014@sha256:5109c2f0b9d085980443c38c636b649e461d5a732cbf954097591d4bf2f8206d
     environment:
       PUID: 1000
       PGID: 1000
@@ -115,7 +115,7 @@ services:
       - traefik.http.services.sonarr.loadbalancer.server.port=8989
 
   seerr:
-    image: ghcr.io/seerr-team/seerr:latest
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     init: true
     container_name: seerr
     environment:
@@ -143,7 +143,7 @@ services:
 
   lidarr:
     container_name: lidarr
-    image: ghcr.io/hotio/lidarr:latest
+    image: ghcr.io/hotio/lidarr:release-3.1.6.5079@sha256:e7514be032d16c86a85764c8b284db8c226fa9d575cc1a98f8f3817d50128f79
     environment:
       PUID: 1000
       PGID: 1000
@@ -169,7 +169,7 @@ services:
       - traefik.http.services.lidarr.loadbalancer.server.port=8686
 
   questarr:
-    image: ghcr.io/doezer/questarr:latest
+    image: ghcr.io/doezer/questarr:v1.6.0@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972
     container_name: questarr
     volumes:
       - ./questarr/data:/app/data

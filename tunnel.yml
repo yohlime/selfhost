@@ -1,6 +1,6 @@
 services:
   gluetun-qbit:
-    image: qmcgaw/gluetun:latest
+    image: qmcgaw/gluetun:latest@sha256:63bcecbd48be2db742440f366231b5fe72e657fcbde02c7285e606e51c147cff
     container_name: gluetun_qbit
     cap_add:
       - NET_ADMIN
@@ -22,7 +22,7 @@ services:
       - traefik.http.services.qbit.loadbalancer.server.port=8080
 
   gluetun-slskd:
-    image: qmcgaw/gluetun:latest
+    image: qmcgaw/gluetun:latest@sha256:63bcecbd48be2db742440f366231b5fe72e657fcbde02c7285e606e51c147cff
     container_name: gluetun_slskd
     cap_add:
       - NET_ADMIN

@@ -42,7 +42,7 @@ services:
       timeout: 10s
     # command: postgres -c config_file=/etc/postgresql/postgresql.conf # Use custom config, uncomment if you want to use a custom config
   dawarich-app:
-    image: freikin/dawarich:latest
+    image: freikin/dawarich:1.26.0@sha256:f6e803b5326119508e4e4014232e8b736d61e234161af151de0411d9def0b108
     container_name: dawarich_app
     volumes:
       - ./dawarich/public:/var/app/public
@@ -105,7 +105,7 @@ services:
       - traefik.http.routers.dawarich-app.tls.certresolver=letsencrypt
       - traefik.http.services.dawarich-app.loadbalancer.server.port=3000
   dawarich-sidekiq:
-    image: freikin/dawarich:latest
+    image: freikin/dawarich:1.26.0@sha256:f6e803b5326119508e4e4014232e8b736d61e234161af151de0411d9def0b108
     container_name: dawarich_sidekiq
     volumes:
       - ./dawarich/public:/var/app/public

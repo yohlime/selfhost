@@ -1,6 +1,6 @@
 services:
   ghostfolio:
-    image: docker.io/ghostfolio/ghostfolio:latest
+    image: docker.io/ghostfolio/ghostfolio:3.105.0@sha256:c45fbc17a17ef0ba0fc35235a2947620ad8801d916229fda172b2a1bad6f9dc3
     container_name: ghostfolio
     restart: unless-stopped
     init: true
