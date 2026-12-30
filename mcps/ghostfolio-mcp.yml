@@ -1,6 +1,6 @@
 services:
   ghostfolio-mcp:
-    image: ghcr.io/mhajder/ghostfolio-mcp:1.8.2
+    image: ghcr.io/mhajder/ghostfolio-mcp:1.10.2@sha256:777ac5fbcaa08e72b1ac152e53e090212139a29c7e1e4bdc04353432ecb39384
     container_name: ghostfolio-mcp
     restart: unless-stopped
     init: true

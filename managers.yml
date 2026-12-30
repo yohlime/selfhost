@@ -10,7 +10,7 @@ services:
 
   prowlarr:
     container_name: prowlarr
-    image: ghcr.io/hotio/prowlarr:release-3.1.0.5799@sha256:c178774008e480b4f6b0386062abee0ac1527d5602caf9b97dad2ec0891684ef
+    image: ghcr.io/hotio/prowlarr:release-3.2.1.5871@sha256:6d23297ebdf904c20548cde38f9af15b363604e5f1963221e5266668f7bcceb7
     environment:
       PUID: 1000
       PGID: 1000
@@ -64,7 +64,7 @@ services:
 
   radarr:
     container_name: radarr
-    image: ghcr.io/hotio/radarr:release-7.0.3.10918@sha256:58ab6945ec7fff65be992efac57ba66c651ebe670a74a5f732633a894ed93db6
+    image: ghcr.io/hotio/radarr:release-7.1.2.11103@sha256:2dbc8a2859c37a1fb00834e63733bc9e54e72a9f60dc4273257b9316d8e9c4d0
     environment:
       PUID: 1000
       PGID: 1000
@@ -169,7 +169,7 @@ services:
       - traefik.http.services.lidarr.loadbalancer.server.port=8686
 
   questarr:
-    image: ghcr.io/doezer/questarr:v1.6.0@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972
+    image: ghcr.io/doezer/questarr:v1.7.3@sha256:28aca257d0a1b3c59e3ed9c001dd0f723f6fbc8b4e82c71a0ff3aabde47c288d
     container_name: questarr
     volumes:
       - ./questarr/data:/app/data

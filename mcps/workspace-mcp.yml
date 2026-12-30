@@ -1,6 +1,6 @@
 services:
   workspace-mcp:
-    image: ghcr.io/taylorwilsdon/google_workspace_mcp:2.10.2@sha256:e245aad8ef09e3408eec2e81e81ebbbfecb276edce4bfa49d473b7a6a382ca6f
+    image: ghcr.io/taylorwilsdon/google_workspace_mcp:2.12.0@sha256:283c899dd5fad291f3efae7cc8f0d240e9bdd428d80a1a4143e6a5b27f905428
     container_name: workspace-mcp
     restart: unless-stopped
     init: true

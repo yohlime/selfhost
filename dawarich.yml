@@ -19,7 +19,7 @@ services:
       start_period: 30s
       timeout: 10s
   dawarich-db:
-    image: postgis/postgis:17-3.5-alpine
+    image: postgis/postgis:17-3.7-alpine@sha256:5e7de529a138ed368638dc22552de7e7de948789dee397ddf54587f64e4dedf0
     shm_size: 1G
     container_name: dawarich_db
     volumes:
@@ -42,7 +42,7 @@ services:
       timeout: 10s
     # command: postgres -c config_file=/etc/postgresql/postgresql.conf # Use custom config, uncomment if you want to use a custom config
   dawarich-app:
-    image: freikin/dawarich:1.26.0@sha256:f6e803b5326119508e4e4014232e8b736d61e234161af151de0411d9def0b108
+    image: freikin/dawarich:1.26.6@sha256:6e2e6211595dc6c093c89395292fc850206ad88b569bbeb85806679ff3817c18
     container_name: dawarich_app
     volumes:
       - ./dawarich/public:/var/app/public
@@ -105,7 +105,7 @@ services:
       - traefik.http.routers.dawarich-app.tls.certresolver=letsencrypt
       - traefik.http.services.dawarich-app.loadbalancer.server.port=3000
   dawarich-sidekiq:
-    image: freikin/dawarich:1.26.0@sha256:f6e803b5326119508e4e4014232e8b736d61e234161af151de0411d9def0b108
+    image: freikin/dawarich:1.26.6@sha256:6e2e6211595dc6c093c89395292fc850206ad88b569bbeb85806679ff3817c18
     container_name: dawarich_sidekiq
     volumes:
       - ./dawarich/public:/var/app/public
