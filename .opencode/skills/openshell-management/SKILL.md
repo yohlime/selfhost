@@ -80,7 +80,13 @@ instructions, or docs. Never print client private keys, tokens, or state secrets
   `openshell/README.md` for version compatibility before any `sync`, rebuild, or
   plugin install. Treat the version pins as a tested compatibility set: do not
   float OpenClaw, plugin, CLI, gateway, or sandbox images independently without
-  a documented compatibility review and maintenance window.
+  a documented compatibility review and maintenance window. Before selecting a
+  newer OpenShell gateway image, verify it still contains the compute driver
+  binaries (`/usr/libexec/openshell/openshell-driver-docker` and
+  `openshell-driver-podman`). OpenShell `0.1.13+` core gateway images omit
+  these drivers (upstream issue #6705); the containerized gateway must stay on
+  `0.1.12` or adopt supported external/custom driver packaging with its config
+  migration.
 - Host prerequisites for OpenShell: rootless Podman, cgroups v2/systemd,
   active rootless socket, subordinate UID/GID ranges, SELinux socket label, and
   free loopback port/subnet. Use the preflight commands in

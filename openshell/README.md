@@ -7,7 +7,7 @@
   `agents.entries.<id>.sandbox` as
   `{"mode":"all","backend":"openshell","scope":"agent","workspaceAccess":"rw"}`.
   The single global plugin uses image
-  `localhost/openshell-agent-sandbox:0.1.11-v1`, mirror mode, workspace
+  `localhost/openshell-agent-sandbox:0.1.12-v1`, mirror mode, workspace
   `openclaw`, and the shared policy mount
   `/etc/openclaw-openshell-policy.yaml` (source
   `openshell/policies/research-policy.yaml`; the filename is historical).
@@ -16,6 +16,13 @@
   are registered as OpenCode coding callers (`opencode-guard` and
   `opencode-guard-research`) through `bridges/opencode-mcp-guard.yml`; OpenCode
   itself is outside OpenShell (§4).
+- **Current verified stack (2026-12-31):** OpenClaw `2026.12.24` with
+  `@openclaw/openshell-sandbox@2026.12.24` and OpenShell `0.1.12`; extended
+  gateway image `openclaw-openshell:2026.12.24-0.1.12`, agent image
+  `localhost/openshell-agent-sandbox:0.1.12-v1`. All sandboxes were removed;
+  new sandboxes are created on demand. OpenShell `0.1.13+` core gateway images
+  omit the Docker/Podman/VM compute drivers, so `0.1.12` remains the newest
+  self-contained containerized gateway (upstream issue #6705).
 - **Phase 1 (infrastructure; historical pilot) completed on host:** OpenShell gateway 0.1.11 is
   running with mTLS; rootless Podman 6.1.4 driver and SELinux socket access are
   connected; workspace `openclaw` is active; OpenClaw client registration is
@@ -53,42 +60,47 @@
 
 ## 1. Compatibility findings (pinned to the installed OpenClaw)
 
-Installed/running OpenClaw: `ghcr.io/openclaw/openclaw:2026.12.14`
-(`OPENCLAW_IMAGE` in `.env`; `meta.lastTouchedVersion` = `2026.12.14`).
+Installed/running OpenClaw: `ghcr.io/openclaw/openclaw:2026.12.24`
+(`OPENCLAW_IMAGE` in `.env`; `meta.lastTouchedVersion` = `2026.12.24`).
 
 | Component | Pinned version | Evidence |
 | --- | --- | --- |
-| OpenClaw gateway | base `2026.12.14` (version preserved) | Running extended image `openclaw-openshell:2026.12.14-0.1.11` based on `ghcr.io/openclaw/openclaw:2026.12.14`; tag `v2026.12.14` |
-| OpenClaw OpenShell plugin | `@openclaw/openshell-sandbox@2026.12.14` | npm metadata: `peerDependencies.openclaw >=2026.12.14`, `openclaw.compat.pluginApi >=2026.12.14`, `minHostVersion >=2026.5.12-beta.1`; `openclaw.build.openclawVersion` = `2026.12.14` |
-| OpenShell CLI/gateway/sandbox/supervisor | `v0.1.11` | OpenClaw `v2026.12.14` `docs/gateway/openshell.md`: OpenShell `v0.1.5` or newer, **v0.1.11 is the verified version**; release notes/assets at `ai-openshell/openshell@v0.1.11` |
-| OpenShell CLI asset | `openshell-x86_64-unknown-linux-musl.tar.gz` SHA-256 `2e967c253b3dcd1a2e8a46d1fba87204e47959c3afa4bea5bd53d48e57481c00` | Official `openshell-checksums-sha256.txt`; downloaded and verified locally |
-| OpenShell container images | `quay.io/ai-openshell/gateway:0.1.11`, `sandbox:0.1.11`, `supervisor:0.1.11` | Quay tags/digests queried; images registered in config |
-| Host Podman (confirmed on host) | `6.1.4` rootless, cgroup v2/systemd, seccomp + SELinux, active user socket | Preflight requires Libpod API `v5.0.0`; OpenShell v0.1.11 `client.rs` hardcodes `/v5.0.0/libpod/*`; Podman 6 maintains Libpod MinimalAPI `4.0.0` and CurrentAPI `6.1.4`, so `v5.0.0` remains supported. No Podman downgrade is needed. |
+| OpenClaw gateway | base `2026.12.24` (version preserved) | Running extended image `openclaw-openshell:2026.12.24-0.1.12` based on `ghcr.io/openclaw/openclaw:2026.12.24`; tag `v2026.12.24` |
+| OpenClaw OpenShell plugin | `@openclaw/openshell-sandbox@2026.12.24` | npm metadata: `peerDependencies.openclaw >=2026.12.24`, `openclaw.compat.pluginApi >=2026.12.24`, `minHostVersion >=2026.5.12-beta.1`; `openclaw.build.openclawVersion` = `2026.12.24` |
+| OpenShell CLI/gateway/sandbox/supervisor | `v0.1.12` | Last self-contained containerized gateway image with Docker/Podman/VM compute drivers; release notes/assets at `ai-openshell/openshell@v0.1.12` |
+| OpenShell CLI asset | `openshell-x86_64-unknown-linux-musl.tar.gz` SHA-256 `c7a405a031cd2900d04a6489980a01653b6adac003b821dba0d5cc0e46240b5d` | Official `openshell-checksums-sha256.txt`; downloaded and verified locally |
+| OpenShell container images | `quay.io/ai-openshell/gateway:0.1.12`, `sandbox:0.1.12`, `supervisor:0.1.12` | Quay tags/digests queried; images registered in config |
+| Host Podman (confirmed on host) | `6.1.4` rootless, cgroup v2/systemd, seccomp + SELinux, active user socket | Preflight requires Libpod API `v5.0.0`; Podman 6 maintains Libpod MinimalAPI `4.0.0` and CurrentAPI `6.1.4`, so `v5.0.0` remains supported. No Podman downgrade is needed. |
 
 Deliberate exclusions:
 
-- **Do not use plugin `2026.12.16`/newer**: its peer dependency requires
-  `openclaw >=2026.12.16`, which would require upgrading the running Gateway.
-- **Do not use OpenShell `v0.1.13`**: release notes state that Linux packages and
-  Podman/Docker/VM compute-driver binaries moved out of the core release and
-  `install.sh` can no longer install `v0.1.13` on Linux. `v0.1.11` is the
-  version OpenClaw 2026.12.14 explicitly verified.
+- **Do not use OpenClaw `2026.12.25` yet**: its matching plugin requires
+  `openclaw >=2026.12.25`; at migration time the GHCR multi-arch
+  `2026.12.25` image tag was not yet published. `2026.12.24` + plugin
+  `2026.12.24` is the current verified pair.
+- **Do not use OpenShell `0.1.13+` gateway images**: core gateway images from
+  `0.1.13` onward ship only `/usr/local/bin/openshell-gateway` and omit the
+  Docker/Podman/VM compute-driver binaries; standalone drivers are no longer
+  published in core releases (upstream issue #6705). `0.1.12` is the last
+  self-contained containerized gateway verified here. Moving to `0.1.13+`
+  requires a supported external/custom driver packaging plan and its config
+  migration (`sandbox_runtime_path` etc.).
 - No Kubernetes, GPU allocation, local inference, or provider credential
   forwarding is introduced.
 
 References:
 
-- OpenClaw v2026.12.14 OpenShell guide:
-  `https://raw.githubusercontent.com/openclaw/openclaw/v2026.12.14/docs/gateway/openshell.md`
-- OpenClaw v2026.12.14 release:
-  `https://github.com/openclaw/openclaw/releases/tag/v2026.12.14`
-- OpenClaw v2026.12.14 sandboxing/secret-egress docs:
-  `docs/gateway/sandboxing*.md`, `docs/gateway/secrets/secret-store-and-egress.md`
+- OpenClaw v2026.12.24 OpenShell guide:
+  `https://raw.githubusercontent.com/openclaw/openclaw/v2026.12.24/docs/gateway/openshell.md`
+- OpenClaw v2026.12.24 release:
+  `https://github.com/openclaw/openclaw/releases/tag/v2026.12.24`
 - Plugin npm metadata:
-  `https://registry.npmjs.org/@openclaw%2fopenshell-sandbox/2026.12.14`
-- OpenShell v0.1.11:
-  `https://github.com/ai-openshell/openshell/releases/tag/v0.1.11`,
-  `https://docs.nvidia.com/openshell/v0.1.11/`
+  `https://registry.npmjs.org/@openclaw%2fopenshell-sandbox/2026.12.24`
+- OpenShell v0.1.12:
+  `https://github.com/ai-openshell/openshell/releases/tag/v0.1.12`,
+  `https://docs.nvidia.com/openshell/v0.1.12/`
+- OpenShell missing driver issue:
+  `https://github.com/ai-openshell/openshell/issues/6705`
 
 ## 2. Recommended architecture and runtime backend
 
@@ -99,7 +111,7 @@ OpenClaw Gateway (2026.12.14, existing image + minimal CLI extension)
     │  (172.28.0.0/24; gateway static 172.28.0.2 outside .128/25 pool;
     │   non-internal so Docker can publish the loopback-only port)
     ▼
-OpenShell Gateway v0.1.11 (trusted control plane, no public ingress)
+OpenShell Gateway v0.1.12 (trusted control plane, no public ingress)
     │  loopback-only host publish 127.0.0.1:8443 for rootless Podman supervisors
     │  rootless Podman user socket mounted ONLY into the gateway container
     ▼
@@ -107,7 +119,7 @@ Per-agent sandboxes: Main, Research, Finance, Fitness, Librarian
 (agent scope, mirror workspace mode)
     ├── workload container: network=none, no runtime socket, no host binds
     ├── OpenShell supervisor: policy-enforced egress proxy / credential boundary
-    └── sandbox image localhost/openshell-agent-sandbox:0.1.11-v1
+    └── sandbox image localhost/openshell-agent-sandbox:0.1.12-v1
         (shared policy: openshell/policies/research-policy.yaml)
 ```
 
@@ -993,15 +1005,16 @@ needed, an operator may optionally run `sudo loginctl disable-linger 1000`.
   it is not OS isolation for the OpenCode process or direct OpenCode API/UI use.
 - **All five agents share one sandbox policy/image**: Main, Research, Finance,
   Fitness, and Librarian currently use the same no-network policy and
-  `localhost/openshell-agent-sandbox:0.1.11-v1` image. Their differing exec
+  `localhost/openshell-agent-sandbox:0.1.12-v1` image. Their differing exec
   hosts and OpenClaw tool allow/deny lists are the current per-agent controls;
   any future per-agent network/filesystem need requires a separate policy/profile
   review. Gateway workspaces, vault/health mounts, plugins, and credentials stay
   outside the sandboxes and under existing OpenClaw/container controls.
 - **`sandbox.docker.binds` unsupported** by OpenShell backend; not used.
-- **OpenShell v0.1.11/OpenClaw 2026.12.14 compatibility constrained**: newer
-  plugin requires OpenClaw >=2026.12.16; newer OpenShell v0.1.13 changed Linux
-  packaging; do not float versions.
+- **Current OpenShell/OpenClaw compatibility constrained**: verified stack is
+  OpenClaw/plugin `2026.12.24` with OpenShell `0.1.12`; `0.1.13+` gateway
+  images omit compute drivers, and newer plugin/OpenClaw pairs must move
+  together; do not float versions independently.
 - **Mirror-mode tradeoffs**: syncs workspace each exec; symlinks/special files
   are intentionally not copied/followed; `.git` excluded. Host edits outside
   OpenClaw are local-source-of-truth and visible next sync, but external editor

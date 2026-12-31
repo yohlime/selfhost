@@ -1,4 +1,4 @@
-# OpenShell v0.1.11 gateway configuration for the selfhost Research sandbox pilot.
+# OpenShell v0.1.12 gateway configuration for the selfhost Research sandbox pilot.
 # All credentials/keys are generated into the same-path state bind mount; no
 # secrets live in this file. Host and container path roots match because the
 # rootless Podman driver resolves bind sources on the host.
@@ -39,8 +39,8 @@ network_name = "openshell"
 image_pull_policy = "if_not_present"
 grpc_endpoint = "https://127.0.0.1:8443"
 ssh_socket_path = "/run/openshell/ssh.sock"
-default_image = "localhost/openshell-research-sandbox:0.1.11"
-sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11"
-supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11"
+default_image = "localhost/openshell-research-sandbox:0.1.12"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.12"
+supervisor_image = "quay.io/ai-openshell/supervisor:0.1.12"
 sandbox_pids_limit = 512
 enable_bind_mounts = false
