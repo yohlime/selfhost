@@ -940,8 +940,23 @@ def cmd_check_live_config(args):
             if live.get(field) != definition.get(field):
                 print(f"FAIL: scheduled job {job_id} field {field} differs from stored definition", file=sys.stderr)
                 failed = True
-        if live.get("agentId") not in config_ids:
-            print(f"FAIL: scheduled job {job_id} targets unknown agent {live.get('agentId')!r}", file=sys.stderr)
+        # Plugin-managed jobs (for example Memory Dreaming Promotion) may omit explicit agentId.
+        explicit_agent = live.get("agentId")
+        declaration_key = live.get("declarationKey") or definition.get("declarationKey")
+        if explicit_agent is not None:
+            if explicit_agent not in config_ids:
+                print(f"FAIL: scheduled job {job_id} targets unknown agent {explicit_agent!r}", file=sys.stderr)
+                failed = True
+        elif declaration_key:
+            effective_agent = live.get("effectiveAgentId")
+            if effective_agent is not None and effective_agent not in config_ids:
+                print(
+                    f"FAIL: scheduled job {job_id} effective agent {effective_agent!r} is not configured",
+                    file=sys.stderr,
+                )
+                failed = True
+        else:
+            print(f"FAIL: scheduled job {job_id} has no explicit agentId and no declarationKey", file=sys.stderr)
             failed = True
     if not failed:
         print(f"ok: scheduled job definitions ({len(live_jobs)} jobs)")
@@ -1368,7 +1383,8 @@ case "$REMOTE_WORKSPACE_DIR" in
   *) fail "missing or unsupported remoteWorkspaceDir in $CONFIG_JSON: ${REMOTE_WORKSPACE_DIR:-<missing>}" ;;
 esac
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/openclaw-recreate.XXXXXX")
-trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+DOWNLOAD_ROOT=""
+trap 'rm -rf "$TMP_DIR" ${DOWNLOAD_ROOT:+"$DOWNLOAD_ROOT"}' EXIT HUP INT TERM
 
 if ! docker compose run --rm --no-deps --entrypoint /usr/local/bin/openshell-openclaw openclaw-gateway \
   --workspace openclaw sandbox list -o json > "$TMP_DIR/openshell-before.json" 2>"$TMP_DIR/openshell.err"; then
@@ -1389,14 +1405,23 @@ if [ "$MODE_ARG" = "--dry-run" ]; then
 fi
 
 # Refuse to recreate if a preserved remote workspace cannot be verified as synchronized.
+# The download target must live inside the already-mounted config directory so the
+# one-shot container and host compare the same files without adding a host mount.
+[ -d "$CONFIG_DIR/tmp" ] && [ ! -L "$CONFIG_DIR/tmp" ] || fail "config tmp directory missing or symlink: $CONFIG_DIR/tmp"
+DOWNLOAD_ROOT=$(mktemp -d "$CONFIG_DIR/tmp/openclaw-recreate-download.XXXXXX")
+download_mount_subpath=${DOWNLOAD_ROOT#"$CONFIG_DIR"}
 tab=$(printf '\t')
 while IFS="$tab" read -r session_key container_name category state reason; do
   [ -n "$container_name" ] || continue
   [ "$state" = "missing" ] && continue
-  remote_dir="$TMP_DIR/remote-$container_name"
+  case "$container_name" in
+    */*|'') fail "unsafe sandbox container name: $container_name" ;;
+  esac
+  remote_dir="$DOWNLOAD_ROOT/$container_name"
+  container_remote_dir="/home/node/.openclaw${download_mount_subpath}/$container_name"
   mkdir -p "$remote_dir"
   if ! docker compose run --rm --no-deps --entrypoint /usr/local/bin/openshell-openclaw openclaw-gateway \
-    --workspace openclaw sandbox download "$container_name" "$REMOTE_WORKSPACE_DIR" "$remote_dir" \
+    --workspace openclaw sandbox download "$container_name" "$REMOTE_WORKSPACE_DIR" "$container_remote_dir" \
     >/dev/null 2>"$TMP_DIR/download-$container_name.err"; then
     fail "refusing recreate of $container_name: cannot verify remote workspace sync (state=$state): $(head -n 1 "$TMP_DIR/download-$container_name.err" 2>/dev/null || true); export or reconcile remote work before recreating"
   fi
