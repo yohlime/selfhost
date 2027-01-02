@@ -1,20 +1,20 @@
 #!/bin/sh
 # Keep OpenClaw and OpenShell version-bound files aligned with root .env.
 # Usage: scripts/upgrade-openclaw-openshell.sh [check|sync|snapshot [dir]|verify <snapshot-dir>|recreate [--dry-run]]
-# check (default): validate static pins and installed plugin; no writes.
-# sync: update static image pins in gateway.toml and openclaw.json from .env.
-#       Run during maintenance with the Gateway stopped; does not restart
-#       containers or install plugins.
-# snapshot: preserve agent workspaces and record non-secret baseline hashes used
-#           to verify routing, delegation, MCP, jobs, and workspace preservation.
-# verify: post-upgrade fail-closed verification of running versions, sandbox
-#         readiness/registry/image match, workspace integrity, synthetic
-#         Node/SQLite compatibility, routing/delegation/MCP/jobs, and baseline
-#         preservation. Read-only; never triggers agent turns or jobs.
-# recreate: offline-only safe recreation of incompatible/unready sandbox
-#           sessions only. Requires openclaw-gateway stopped, snapshots
-#           workspaces first, never uses --all, and never touches healthy
-#           runtimes. --dry-run prints the affected sessions only.
+# check (default): validate static pins in selfhost and sibling yohpenclaw config
+#                  plus installed plugin; no writes.
+# sync: update version-bound image pins in gateway.toml, live openclaw.json,
+#       and sibling ../openclaw/config/openclaw.json from .env. Run during
+#       maintenance with the Gateway stopped; restarts/installs nothing.
+# snapshot: quiescent (Gateway stopped) backup of agent workspaces and state DB
+#           using SQLite-consistent copies; records non-secret baseline hashes.
+# verify: post-upgrade fail-closed verification of versions, sandbox registry
+#         and states (healthy/stopped/suspended/pruned vs failed/incompatible),
+#         workspaces, disposable image synthetic Node/SQLite probe (not an
+#         OpenShell mirror test), routing/delegation/MCP/jobs, and baseline.
+# recreate: offline-only recreation of incompatible/failed sandbox sessions only;
+#           requires Gateway stopped, refuses if remote workspace sync cannot be
+#           verified or differs from host, snapshots first, never uses --all.
 set -eu
 umask 077
 
@@ -26,6 +26,7 @@ CONFIG_DIR="$REPO_ROOT/openclaw/.openclaw"
 CONFIG_JSON="$CONFIG_DIR/openclaw.json"
 STATE_DB="$CONFIG_DIR/state/openclaw.sqlite"
 PROJECTS_DIR="$CONFIG_DIR/npm/projects"
+SIBLING_CONFIG_JSON="$REPO_ROOT/../openclaw/config/openclaw.json"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -51,7 +52,7 @@ env_value() {
 }
 
 [ -f "$ENV_FILE" ] || fail "missing $ENV_FILE"
-for file in "$GATEWAY_TOML" "$CONFIG_JSON"; do
+for file in "$GATEWAY_TOML" "$CONFIG_JSON" "$SIBLING_CONFIG_JSON"; do
   [ -f "$file" ] || fail "missing $file"
 done
 
@@ -96,6 +97,10 @@ toml_image() {
   awk -v key="$1" '$1 == key && $2 == "=" { value=$3; gsub(/^"|"$/, "", value); print value; exit }' "$GATEWAY_TOML"
 }
 
+json_agent_image() {
+  sed -n 's/^[[:space:]]*"from": "\(localhost\/openshell-agent-sandbox:[^"]*\)".*/\1/p' "$1" | head -n 1
+}
+
 find_project_package() {
   for pkg in "$PROJECTS_DIR"/*/package.json; do
     [ -f "$pkg" ] || continue
@@ -127,8 +132,8 @@ check_all() {
   check_eq "gateway.toml sandbox_runtime_image" "$(toml_image sandbox_runtime_image)" "$SANDBOX_RUNTIME_IMAGE"
   check_eq "gateway.toml supervisor_image" "$(toml_image supervisor_image)" "$SUPERVISOR_IMAGE"
 
-  actual_from=$(sed -n 's/^[[:space:]]*"from": "\(localhost\/openshell-agent-sandbox:[^"]*\)".*/\1/p' "$CONFIG_JSON" | head -n 1)
-  check_eq "openclaw.json openshell plugin image" "$actual_from" "$AGENT_SANDBOX_IMAGE"
+  check_eq "live openclaw.json openshell plugin image" "$(json_agent_image "$CONFIG_JSON")" "$AGENT_SANDBOX_IMAGE"
+  check_eq "yohpenclaw config/openclaw.json openshell plugin image" "$(json_agent_image "$SIBLING_CONFIG_JSON")" "$AGENT_SANDBOX_IMAGE"
 
   check_eq "OpenClaw/plugin version pair" "$OPENCLAW_OPENSHELL_PLUGIN_VERSION" "$OPENCLAW_VERSION"
 
@@ -155,7 +160,7 @@ check_all() {
   echo "  gateway image: ${OPENCLAW_GATEWAY_IMAGE}"
   echo "  plugin: @openclaw/openshell-sandbox@${OPENCLAW_OPENSHELL_PLUGIN_VERSION}"
   echo "  research image: ${RESEARCH_IMAGE}"
-  echo "  agent image: ${AGENT_SANDBOX_IMAGE}"
+  echo "  agent image: ${AGENT_SANDBOX_IMAGE} (selfhost + yohpenclaw)"
 }
 
 if [ "$MODE" = "check" ]; then
@@ -168,9 +173,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -282,6 +289,28 @@ def workspace_rows(config, cfg_dir):
     return rows
 
 
+def is_sqlite_file(path):
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def sqlite_logical_sha(path):
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        con.text_factory = str
+        hasher = hashlib.sha256()
+        for line in con.iterdump():
+            hasher.update(line.encode("utf-8"))
+            hasher.update(b"\n")
+        con.close()
+    except Exception as exc:
+        die(f"cannot read SQLite database {path}: {exc}")
+    return hasher.hexdigest()
+
+
 def file_sha(path):
     hasher = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -290,39 +319,158 @@ def file_sha(path):
     return hasher.hexdigest()
 
 
-def manifest(root):
+def manifest(root, mirror_filter=False, include_entries=False):
     root_path = Path(root)
     if root_path.is_symlink() or not root_path.is_dir():
         die(f"workspace is not a regular directory: {root}")
     entries = []
+    total_bytes = 0
+    excluded_root = {"hooks", "git-hooks"}
+
+    def excluded(parts):
+        if not mirror_filter:
+            return False
+        if ".git" in parts:
+            return True
+        if len(parts) == 1 and parts[0] in excluded_root:
+            return True
+        if len(parts) == 2 and parts[0] == ".openclaw" and parts[1] == "sandbox-skills":
+            return True
+        return False
+
     for dirpath, dirnames, filenames in os.walk(root_path, followlinks=False):
         dirnames.sort()
         filenames.sort()
         for name in list(dirnames):
             path = Path(dirpath) / name
+            rel = path.relative_to(root_path)
+            parts = rel.parts
+            if name.startswith(".openclaw-mirror-") or name.startswith("openclaw-openshell-conflict-"):
+                entries.append({"path": str(rel), "type": "mirror-stage"})
+                dirnames.remove(name)
+                continue
+            if excluded(parts):
+                dirnames.remove(name)
+                continue
             if path.is_symlink():
-                entries.append({"path": str(path.relative_to(root_path)), "type": "symlink", "target": os.readlink(path)})
+                entries.append({"path": str(rel), "type": "symlink", "target": os.readlink(path)})
                 dirnames.remove(name)
         for name in filenames:
             path = Path(dirpath) / name
+            rel = path.relative_to(root_path)
+            if name.startswith(".openclaw-mirror-") or name.startswith("openclaw-openshell-conflict-"):
+                entries.append({"path": str(rel), "type": "mirror-stage"})
+                continue
+            if excluded(rel.parts):
+                continue
+            if name.endswith(("-wal", "-shm")):
+                base = path.with_name(name[:-4])
+                if base.is_file() and is_sqlite_file(base):
+                    continue
             info = path.lstat()
-            rel = str(path.relative_to(root_path))
             if stat.S_ISLNK(info.st_mode):
-                entries.append({"path": rel, "type": "symlink", "target": os.readlink(path)})
+                entries.append({"path": str(rel), "type": "symlink", "target": os.readlink(path)})
             elif stat.S_ISREG(info.st_mode):
-                entries.append({"path": rel, "type": "file", "size": info.st_size, "sha256": file_sha(path)})
+                total_bytes += info.st_size
+                if is_sqlite_file(path):
+                    entries.append({"path": str(rel), "type": "sqlite", "sha256": sqlite_logical_sha(path)})
+                else:
+                    entries.append({"path": str(rel), "type": "file", "size": info.st_size, "sha256": file_sha(path)})
             else:
-                entries.append({"path": rel, "type": "other", "mode": oct(info.st_mode)})
+                entries.append({"path": str(rel), "type": "other", "mode": oct(info.st_mode)})
     entries.sort(key=lambda item: item["path"])
-    files = [item for item in entries if item["type"] == "file"]
-    special = [item for item in entries if item["type"] != "file"]
-    return {
+    files = [item for item in entries if item["type"] in ("file", "sqlite")]
+    special = [item for item in entries if item["type"] not in ("file", "sqlite")]
+    result = {
         "files": len(files),
-        "bytes": sum(item.get("size", 0) for item in files),
+        "bytes": total_bytes,
         "special": len(special),
         "sha256": digest(entries),
     }
+    if include_entries:
+        result["entries"] = entries
+    return result
 
+
+def backup_sqlite_consistent(source_path, dest_path, isolate_source=False):
+    source = Path(source_path)
+    dest = Path(dest_path)
+    work = None
+    try:
+        actual = source
+        if isolate_source:
+            work = Path(tempfile.mkdtemp(prefix="sqlite-backup-work-"))
+            actual = work / source.name
+            shutil.copy2(source, actual)
+            for suffix in ("-wal", "-shm"):
+                sidecar = source.with_name(source.name + suffix)
+                if sidecar.is_file():
+                    shutil.copy2(sidecar, work / sidecar.name)
+        src_con = sqlite3.connect(f"file:{actual}?mode=ro", uri=True)
+        dst_con = sqlite3.connect(str(dest))
+        try:
+            src_con.backup(dst_con)
+            dst_con.execute("PRAGMA journal_mode=DELETE")
+            check = dst_con.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            dst_con.close()
+            src_con.close()
+        for suffix in ("-wal", "-shm"):
+            sidecar = dest.with_name(dest.name + suffix)
+            if sidecar.exists():
+                sidecar.unlink()
+        return check
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def prepare_backup_sqlite(backup_root):
+    backup = Path(backup_root)
+    for path in sorted(backup.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        if path.name.endswith(("-wal", "-shm")):
+            base = path.with_name(path.name[:-4])
+            if base.is_file() and is_sqlite_file(base):
+                path.unlink()
+            continue
+        if not is_sqlite_file(path):
+            continue
+        rel = path.relative_to(backup)
+        tmp = path.with_name(path.name + ".backup-tmp")
+        try:
+            check = backup_sqlite_consistent(path, tmp)
+        except Exception as exc:
+            tmp.unlink(missing_ok=True)
+            die(f"SQLite backup failed for {rel}: {exc}")
+        if check != "ok":
+            tmp.unlink(missing_ok=True)
+            die(f"SQLite backup integrity_check failed for {rel}: {check!r}")
+        os.replace(tmp, path)
+        for suffix in ("-wal", "-shm"):
+            sidecar = path.with_name(path.name + suffix)
+            if sidecar.exists():
+                sidecar.unlink()
+
+
+def sqlite_backup(source_path, dest_path):
+    source = Path(source_path)
+    dest = Path(dest_path)
+    if not source.is_file() or source.is_symlink():
+        die(f"missing SQLite backup source: {source_path}")
+    if dest.exists() or dest.is_symlink():
+        die(f"SQLite backup destination already exists: {dest_path}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        check = backup_sqlite_consistent(source, dest, isolate_source=True)
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        die(f"SQLite backup failed for {source_path}: {exc}")
+    if check != "ok":
+        dest.unlink(missing_ok=True)
+        die(f"SQLite backup integrity_check failed for {source_path}: {check!r}")
+    return check
 
 def registry_rows(db_path):
     try:
@@ -354,12 +502,17 @@ def cmd_capture(args):
     for agent, workspace, host in workspace_rows(config, cfg_dir):
         current = manifest(host)
         if current["special"]:
-            die(f"workspace {agent} contains symlinks or special files that mirror mode cannot preserve")
+            die(f"workspace {agent} contains symlinks, special files, or mirror recovery artifacts")
         backup = Path(backup_root) / agent
         if not backup.is_dir() or backup.is_symlink():
             die(f"workspace backup missing for {agent}: {backup}")
+        prepare_backup_sqlite(backup)
         copied = manifest(backup)
-        if copied["sha256"] != current["sha256"]:
+        if (
+            copied["sha256"] != current["sha256"]
+            or copied["files"] != current["files"]
+            or copied["special"] != current["special"]
+        ):
             die(f"workspace backup integrity mismatch for {agent}")
         workspaces[agent] = {
             "config_path": workspace,
@@ -386,8 +539,6 @@ def cmd_capture(args):
         "workspaces": workspaces,
     }
     print(json.dumps(baseline, indent=2, sort_keys=True))
-
-
 def cmd_verify_baseline(args):
     baseline_dir, config_path, db_path, cfg_dir = args
     baseline_path = Path(baseline_dir) / "baseline.json"
@@ -432,11 +583,7 @@ def cmd_verify_baseline(args):
         if saved.get("config_path") != workspace:
             print(f"FAIL: workspace path for {agent} changed since baseline", file=sys.stderr)
             failed = True
-        if (
-            saved.get("sha256") != current["sha256"]
-            or saved.get("files") != current["files"]
-            or saved.get("bytes") != current["bytes"]
-        ):
+        if saved.get("sha256") != current["sha256"] or saved.get("files") != current["files"]:
             print(f"FAIL: workspace {agent} files changed since baseline", file=sys.stderr)
             failed = True
             continue
@@ -452,6 +599,35 @@ def cmd_verify_baseline(args):
             continue
         print(f"ok: workspace {agent} integrity preserved ({current['files']} files, {current['bytes']} bytes)")
     sys.exit(1 if failed else 0)
+
+
+def cmd_sqlite_backup(args):
+    source_path, dest_path = args
+    check = sqlite_backup(source_path, dest_path)
+    print(f"ok: SQLite-consistent backup {dest_path} (integrity_check={check})")
+
+
+def cmd_compare_remote(args):
+    config_path, cfg_dir, agent_id, remote_root = args
+    config = load_json(config_path)
+    host = next((h for a, _, h in workspace_rows(config, cfg_dir) if a == agent_id), None)
+    if not host:
+        die(f"unknown agent id in session key: {agent_id!r}")
+    host_manifest = manifest(host, mirror_filter=True, include_entries=True)
+    if host_manifest["special"]:
+        die(f"host workspace {agent_id} has unresolved special or mirror-recovery entries")
+    remote_manifest = manifest(remote_root, mirror_filter=True, include_entries=True)
+    if remote_manifest["special"]:
+        die(f"remote workspace for {agent_id} has special entries that cannot be verified")
+    if host_manifest["sha256"] == remote_manifest["sha256"] and host_manifest["files"] == remote_manifest["files"]:
+        print(f"ok: remote mirror matches host workspace for {agent_id} ({host_manifest['files']} files)")
+        return
+    host_map = {item["path"]: item for item in host_manifest["entries"]}
+    remote_map = {item["path"]: item for item in remote_manifest["entries"]}
+    diff = sorted(set(host_map) ^ set(remote_map))
+    diff += sorted(path for path in set(host_map) & set(remote_map) if host_map[path] != remote_map[path])
+    preview = ", ".join(diff[:20]) + (f" (+{len(diff)-20} more)" if len(diff) > 20 else "")
+    die(f"outstanding unsynchronized remote workspace changes for {agent_id}: {preview}")
 
 
 def cmd_check_plugin(args):
@@ -493,30 +669,109 @@ def load_sandboxes(openclaw_path, openshell_path):
     return containers, sandboxes
 
 
-def sandbox_ready_errors(sandbox):
-    errors = []
-    if sandbox.get("phase") != "Ready":
-        errors.append(f"phase={sandbox.get('phase')!r}")
-    conditions = {item.get("type"): item.get("status") for item in (sandbox.get("conditions") or [])}
-    if conditions.get("Ready") != "True":
-        errors.append(f"Ready condition={conditions.get('Ready')!r}")
+NORMAL_STOPPED_PHASES = {"Stopped", "Completed"}
+NORMAL_SUSPENDED_PHASES = {"Suspended", "Suspending"}
+
+
+def classify_sandbox(sandbox):
+    if sandbox is None:
+        return "missing", []
+    phase = str(sandbox.get("phase") or "Unknown")
+    conditions = {
+        item.get("type"): item
+        for item in (sandbox.get("conditions") or [])
+        if isinstance(item, dict)
+    }
+    ready = conditions.get("Ready") or {}
     admission = (sandbox.get("configuration_admission") or {}).get("state")
-    if admission and admission != "accepted":
-        errors.append(f"admission={admission!r}")
-    return errors
+    if phase == "Ready":
+        errors = []
+        if ready.get("status") != "True":
+            errors.append(f"Ready condition={ready.get('status')!r}")
+        if admission and admission != "accepted":
+            errors.append(f"admission={admission!r}")
+        return ("failed", errors) if errors else ("ready", [])
+    if phase in NORMAL_STOPPED_PHASES or phase in NORMAL_SUSPENDED_PHASES:
+        errors = []
+        if admission and admission not in ("accepted", ""):
+            errors.append(f"admission={admission!r}")
+        if errors:
+            return "failed", errors
+        return ("stopped" if phase in NORMAL_STOPPED_PHASES else "suspended"), []
+    return "failed", [f"phase={phase!r}"]
+
+
+def classify_runtime(container, sandbox, expected_image, registry_image=None):
+    reasons = []
+    if container.get("backendId") != "openshell":
+        return "failed", [f"backend={container.get('backendId')!r}"]
+    if container.get("image") != expected_image:
+        reasons.append(f"image={container.get('image')!r} != {expected_image!r}")
+    if container.get("imageMatch") is not True:
+        reasons.append("imageMatch is not true")
+    if registry_image is not None and registry_image != expected_image:
+        reasons.append(f"registry image={registry_image!r} != {expected_image!r}")
+    if sandbox is None:
+        if container.get("running") is True:
+            return "failed", ["OpenClaw reports running but OpenShell sandbox is missing"]
+        if reasons:
+            return "incompatible", reasons
+        return "pruned", []
+    state, errors = classify_sandbox(sandbox)
+    if reasons:
+        return "incompatible", reasons + ([f"OpenShell state={state}"] if state != "ready" else [])
+    if state == "failed":
+        return "failed", errors
+    if state == "ready":
+        if container.get("running") is not True:
+            return "failed", ["OpenShell is Ready but OpenClaw reports not running"]
+        return "healthy", []
+    if state in ("stopped", "suspended"):
+        if container.get("running") is True:
+            return "failed", [f"OpenClaw reports running while OpenShell phase={sandbox.get('phase')!r}"]
+        return state, []
+    return "failed", [f"unclassified OpenShell state={state!r}"]
+
+
+def classify_registry_row(row, sandbox, expected_image):
+    reasons = []
+    if row.get("image") != expected_image:
+        reasons.append(f"image={row.get('image')!r} != {expected_image!r}")
+    if row.get("backend_id") != "openshell":
+        reasons.append(f"backend={row.get('backend_id')!r}")
+    state, errors = classify_sandbox(sandbox)
+    if state == "missing":
+        state = "missing"
+    if reasons:
+        return "incompatible", f"{'; '.join(reasons)}; OpenShell state={state}"
+    if state == "failed":
+        return "failed", "; ".join(errors)
+    if state == "missing":
+        return "pruned", ""
+    if state in ("ready", "stopped", "suspended"):
+        return state, ""
+    return "failed", f"unclassified OpenShell state={state!r}"
 
 
 def cmd_check_sandboxes(args):
     openclaw_path, openshell_path, db_path, expected_image = args
     containers, sandboxes = load_sandboxes(openclaw_path, openshell_path)
+    registry = {row["container_name"]: row for row in registry_rows(db_path)}
+    sandbox_map = {}
     failed = False
+    for sandbox in sorted(sandboxes, key=lambda row: str(row.get("name"))):
+        name = sandbox.get("name")
+        if not name or name in sandbox_map:
+            print(f"FAIL: invalid or duplicate OpenShell sandbox name: {name!r}", file=sys.stderr)
+            failed = True
+            continue
+        sandbox_map[name] = sandbox
     seen_names = set()
     seen_sessions = set()
-    expected_rows = set()
+    counts = {"healthy": 0, "stopped": 0, "suspended": 0, "pruned": 0}
     for item in sorted(containers, key=lambda row: str(row.get("containerName"))):
         name = item.get("containerName")
         session = item.get("sessionKey")
-        image = item.get("image")
         if not name or not session:
             print(f"FAIL: sandbox runtime missing name/session: {item!r}", file=sys.stderr)
             failed = True
@@ -529,51 +784,40 @@ def cmd_check_sandboxes(args):
             failed = True
         seen_names.add(name)
         seen_sessions.add(session)
-        if item.get("running") is not True:
-            print(f"FAIL: sandbox runtime {name} not running", file=sys.stderr)
+        row = registry.get(name)
+        if row is None:
+            print(f"FAIL: sandbox runtime {name} missing from OpenClaw SQLite registry", file=sys.stderr)
             failed = True
-        if item.get("imageMatch") is not True:
-            print(f"FAIL: sandbox runtime {name} image does not match config", file=sys.stderr)
+        elif (
+            row.get("session_key") != session
+            or row.get("backend_id") != item.get("backendId")
+            or row.get("image") != item.get("image")
+        ):
+            print(f"FAIL: sandbox runtime {name} disagrees with OpenClaw SQLite registry", file=sys.stderr)
             failed = True
-        if item.get("backendId") != "openshell":
-            print(f"FAIL: sandbox runtime {name} backend={item.get('backendId')!r}", file=sys.stderr)
+        category, reasons = classify_runtime(
+            item,
+            sandbox_map.get(name),
+            expected_image,
+            row.get("image") if row else None,
+        )
+        if category in ("failed", "incompatible"):
+            print(f"FAIL: sandbox runtime {name} {category}: {'; '.join(reasons)}", file=sys.stderr)
             failed = True
-        if image != expected_image:
-            print(f"FAIL: sandbox runtime {name} image={image!r} (expected {expected_image})", file=sys.stderr)
-            failed = True
-        expected_rows.add((name, session, image, item.get("backendId")))
-    openshell_names = set()
-    for sandbox in sorted(sandboxes, key=lambda row: str(row.get("name"))):
-        name = sandbox.get("name")
-        if not name or name in openshell_names:
-            print(f"FAIL: invalid or duplicate OpenShell sandbox name: {name!r}", file=sys.stderr)
-            failed = True
-            continue
-        openshell_names.add(name)
-        errors = sandbox_ready_errors(sandbox)
-        if errors:
-            print(f"FAIL: OpenShell sandbox {name} not ready: {', '.join(errors)}", file=sys.stderr)
-            failed = True
-    if seen_names != openshell_names:
-        missing = sorted(seen_names - openshell_names)
-        orphan = sorted(openshell_names - seen_names)
-        if missing:
-            print(f"FAIL: OpenClaw sandboxes missing from OpenShell: {', '.join(missing)}", file=sys.stderr)
-            failed = True
-        if orphan:
-            print(f"FAIL: OpenShell sandboxes missing from OpenClaw registry: {', '.join(orphan)}", file=sys.stderr)
-            failed = True
-    db_rows = {
-        (row["container_name"], row["session_key"], row["image"], row["backend_id"])
-        for row in registry_rows(db_path)
-    }
-    if db_rows != expected_rows:
-        print("FAIL: OpenClaw SQLite sandbox registry does not match live sandbox list", file=sys.stderr)
+        else:
+            counts[category] = counts.get(category, 0) + 1
+    extra_registry = sorted(set(registry) - seen_names)
+    if extra_registry:
+        print(f"FAIL: SQLite registry entries missing from OpenClaw sandbox list: {', '.join(extra_registry)}", file=sys.stderr)
+        failed = True
+    orphans = sorted(set(sandbox_map) - seen_names)
+    if orphans:
+        print(f"FAIL: OpenShell sandboxes missing from OpenClaw registry: {', '.join(orphans)}", file=sys.stderr)
         failed = True
     if failed:
         sys.exit(1)
-    names = ", ".join(sorted(seen_names)) if seen_names else "none"
-    print(f"ok: sandbox readiness, registry consistency and image match ({len(seen_names)} runtimes: {names})")
+    summary = ", ".join(f"{key}={value}" for key, value in counts.items() if value)
+    print(f"ok: sandbox states, registry consistency and image matching ({summary or 'none'})")
 
 
 def cmd_affected(args):
@@ -594,21 +838,17 @@ def cmd_affected(args):
         registered_names.add(name)
         if not session:
             die(f"registry entry {name} has no session_key; manual review required")
-        reasons = []
-        if row.get("image") != expected_image:
-            reasons.append(f"image {row.get('image')!r} != {expected_image!r}")
         sandbox = by_name.get(name)
-        if sandbox is None:
-            reasons.append("missing from OpenShell registry")
-        else:
-            reasons.extend(sandbox_ready_errors(sandbox))
-        if reasons:
-            affected.append((session, name, "; ".join(reasons)))
+        category, reason = classify_registry_row(row, sandbox, expected_image)
+        if category in ("incompatible", "failed"):
+            state = str(sandbox.get("phase")) if sandbox else "missing"
+            affected.append((session, name, category, state, reason))
     orphans = sorted(set(by_name) - registered_names)
     if orphans:
         die("OpenShell sandboxes missing from OpenClaw registry (manual review required, refusing recreate): " + ", ".join(str(item) for item in orphans))
-    for session, name, reason in sorted(affected, key=lambda item: item[1]):
-        print(f"{session}\t{name}\t{reason}")
+    for session, name, category, state, reason in sorted(affected, key=lambda item: item[1]):
+        print(f"{session}	{name}	{category}	{state}	{reason}")
+
 
 
 def cmd_check_live_config(args):
@@ -740,8 +980,9 @@ def cmd_check_sandbox_sqlite(args):
     if not sandbox_major or gateway_major != sandbox_major:
         die(f"Node major mismatch gateway={gateway.get('node')!r} sandbox={sandbox.get('node')!r}")
     print(
-        f"ok: sandbox Node {sandbox.get('node')} read gateway SQLite and synthetic workspace file "
-        f"(gateway Node {gateway.get('node')})"
+        f"ok: disposable Podman agent-image compatibility probe: Node {sandbox.get('node')} read gateway SQLite "
+        f"and synthetic temp workspace file (gateway Node {gateway.get('node')}); "
+        "not OpenShell mirror verification"
     )
 
 
@@ -774,45 +1015,45 @@ def cmd_check_recreated(args):
     before_path, after_path, db_path, affected_path, expected_image = args
     before = load_json(before_path)
     after = load_json(after_path)
-    before_names = {item.get("name") for item in (before.get("sandboxes") or [])}
-    after_names = {item.get("name") for item in (after.get("sandboxes") or [])}
+    before_by_name = {item.get("name"): item for item in (before.get("sandboxes") or [])}
+    after_by_name = {item.get("name"): item for item in (after.get("sandboxes") or [])}
     affected = {}
     with open(affected_path, encoding="utf-8") as handle:
         for line in handle:
             parts = line.rstrip("\n").split("\t")
             if len(parts) >= 2:
                 affected[parts[1]] = parts[0]
-    still_present = sorted(set(affected) & after_names)
+    still_present = sorted(set(affected) & set(after_by_name))
     if still_present:
         die(f"affected OpenShell sandboxes still present after recreate: {still_present}")
-    expected_removed = set(affected) & before_names
-    if before_names - after_names != expected_removed:
-        die(f"unexpected OpenShell sandbox set change after recreate: removed={sorted(before_names - after_names)} expected={sorted(expected_removed)}")
-    if after_names - before_names:
-        die(f"unexpected new OpenShell sandbox after offline recreate: {sorted(after_names - before_names)}")
+    expected_removed = set(affected) & set(before_by_name)
+    if set(before_by_name) - set(after_by_name) != expected_removed:
+        die(
+            f"unexpected OpenShell sandbox set change after recreate: "
+            f"removed={sorted(set(before_by_name) - set(after_by_name))} expected={sorted(expected_removed)}"
+        )
+    if set(after_by_name) - set(before_by_name):
+        die(f"unexpected new OpenShell sandbox after offline recreate: {sorted(set(after_by_name) - set(before_by_name))}")
     remaining = registry_rows(db_path)
     remaining_sessions = {row["session_key"] for row in remaining}
     left = sorted(set(affected.values()) & remaining_sessions)
     if left:
         die(f"affected session keys still present in OpenClaw registry after recreate: {left}")
-    after_by_name = {item.get("name"): item for item in (after.get("sandboxes") or [])}
     for row in remaining:
-        errors = []
-        if row.get("image") != expected_image:
-            errors.append(f"image={row.get('image')!r}")
-        sandbox = after_by_name.get(row.get("container_name"))
-        if not sandbox:
-            errors.append("missing from OpenShell")
-        else:
-            errors.extend(sandbox_ready_errors(sandbox))
-        if errors:
-            die(f"healthy/unaffected runtime changed unexpectedly: {row.get('container_name')} {', '.join(errors)}")
-    print(f"ok: recreated only affected runtimes ({len(affected)}); healthy runtimes untouched")
-
+        name = row.get("container_name")
+        before_state, _ = classify_registry_row(row, before_by_name.get(name), expected_image)
+        after_state, after_reason = classify_registry_row(row, after_by_name.get(name), expected_image)
+        if after_state in ("failed", "incompatible"):
+            die(f"unaffected runtime {name} is not healthy after recreate ({after_state}: {after_reason})")
+        if after_state != before_state:
+            die(f"unaffected runtime {name} changed state unexpectedly: {before_state} -> {after_state}")
+    print(f"ok: recreated only affected runtimes ({len(affected)}); other runtimes unchanged")
 
 COMMANDS = {
     "workspace-map": cmd_workspace_map,
     "capture": cmd_capture,
+    "sqlite-backup": cmd_sqlite_backup,
+    "compare-remote": cmd_compare_remote,
     "verify-baseline": cmd_verify_baseline,
     "check-plugin": cmd_check_plugin,
     "check-sandboxes": cmd_check_sandboxes,
@@ -836,16 +1077,43 @@ py_helper() {
   python3 -c "$PY_HELPER" "$@"
 }
 
+require_gateway_stopped() {
+  purpose=$1
+  command -v docker >/dev/null 2>&1 || fail "docker is required for $purpose"
+  state=$(docker inspect -f '{{.State.Running}}' openclaw-gateway 2>/dev/null || true)
+  [ "$state" = "false" ] || fail "$purpose requires openclaw-gateway stopped (current running=${state:-<missing>}); quiesce first"
+}
+
+replace_agent_image_in_file() {
+  file=$1
+  label=$2
+  tmp="${file}.tmp.$$"
+  cp -p "$file" "$tmp"
+  if ! awk -v from="$AGENT_SANDBOX_IMAGE" '
+    /^[[:space:]]*"from": "localhost\/openshell-agent-sandbox:/ {
+      sub(/"from": "[^"]*"/, "\"from\": \"" from "\"")
+      n++
+    }
+    { print }
+    END { if (n != 1) exit 1 }
+  ' "$file" > "$tmp"; then
+    rm -f "$tmp"
+    fail "$label did not contain exactly one OpenShell plugin image field"
+  fi
+  mv "$tmp" "$file"
+}
+
 snapshot_create() {
   snap_dir=$1
+  require_gateway_stopped "snapshot/recreate"
   case "$snap_dir" in
     /*) ;;
     *) snap_dir="$REPO_ROOT/$snap_dir" ;;
   esac
   [ -n "$snap_dir" ] || fail "snapshot path is empty"
   [ ! -e "$snap_dir" ] || fail "snapshot path already exists: $snap_dir"
-  mkdir -p "$snap_dir/workspaces" || fail "cannot create snapshot directory: $snap_dir"
-  chmod 700 "$snap_dir" "$snap_dir/workspaces"
+  mkdir -p "$snap_dir/workspaces" "$snap_dir/state" || fail "cannot create snapshot directory: $snap_dir"
+  chmod 700 "$snap_dir" "$snap_dir/workspaces" "$snap_dir/state"
   workspace_map="$snap_dir/.workspace-map.tmp"
   if ! py_helper workspace-map "$CONFIG_JSON" "$CONFIG_DIR" > "$workspace_map"; then
     rm -rf "$snap_dir"
@@ -861,6 +1129,11 @@ snapshot_create() {
     fi
   done < "$workspace_map"
   rm -f "$workspace_map"
+  if ! py_helper sqlite-backup "$STATE_DB" "$snap_dir/state/openclaw.sqlite" >/dev/null; then
+    rm -rf "$snap_dir"
+    fail "state SQLite backup failed; no snapshot retained"
+  fi
+  chmod 600 "$snap_dir/state/openclaw.sqlite"
   if ! py_helper capture "$CONFIG_JSON" "$STATE_DB" "$CONFIG_DIR" "$snap_dir/workspaces" \
     "$OPENCLAW_VERSION" "$OPENCLAW_OPENSHELL_PLUGIN_VERSION" "$OPENSHELL_VERSION" "$OPENCLAW_AGENT_SANDBOX_IMAGE_TAG" \
     > "$snap_dir/baseline.json.tmp"; then
@@ -873,6 +1146,7 @@ snapshot_create() {
 }
 
 if [ "$MODE" = "snapshot" ]; then
+  command -v docker >/dev/null 2>&1 || fail "docker is required for $MODE"
   command -v python3 >/dev/null 2>&1 || fail "python3 is required for $MODE"
   SNAP_DIR="${MODE_ARG:-$REPO_ROOT/backups/openclaw-upgrade-baseline-${STAMP}}"
   snapshot_create "$SNAP_DIR"
@@ -881,7 +1155,8 @@ if [ "$MODE" = "snapshot" ]; then
 fi
 
 if [ "$MODE" = "sync" ]; then
-  # sync mode: update only the two static config files; keep backups first.
+  # sync updates version-bound pins in both repositories; quiescent maintenance only.
+  require_gateway_stopped "sync"
   [ -n "$PROJECT_PACKAGE" ] || fail "cannot sync without existing @openclaw/openshell-sandbox package project"
   BACKUP_DIR="$REPO_ROOT/backups/openclaw-openshell-sync-${STAMP}"
   [ ! -e "$BACKUP_DIR" ] || BACKUP_DIR="${BACKUP_DIR}-$$"
@@ -889,7 +1164,8 @@ if [ "$MODE" = "sync" ]; then
   chmod 700 "$BACKUP_DIR"
   cp -p "$GATEWAY_TOML" "$BACKUP_DIR/gateway.toml"
   cp -p "$CONFIG_JSON" "$BACKUP_DIR/openclaw.json"
-  chmod 600 "$BACKUP_DIR/gateway.toml" "$BACKUP_DIR/openclaw.json"
+  cp -p "$SIBLING_CONFIG_JSON" "$BACKUP_DIR/yohpenclaw-config-openclaw.json"
+  chmod 600 "$BACKUP_DIR/gateway.toml" "$BACKUP_DIR/openclaw.json" "$BACKUP_DIR/yohpenclaw-config-openclaw.json"
 
   GATEWAY_TMP="${GATEWAY_TOML}.tmp.$$"
   cp -p "$GATEWAY_TOML" "$GATEWAY_TMP"
@@ -906,23 +1182,11 @@ if [ "$MODE" = "sync" ]; then
   fi
   mv "$GATEWAY_TMP" "$GATEWAY_TOML"
 
-  CONFIG_TMP="${CONFIG_JSON}.tmp.$$"
-  cp -p "$CONFIG_JSON" "$CONFIG_TMP"
-  if ! awk -v from="$AGENT_SANDBOX_IMAGE" '
-    /^[[:space:]]*"from": "localhost\/openshell-agent-sandbox:/ {
-      sub(/"from": "[^"]*"/, "\"from\": \"" from "\"")
-      n++
-    }
-    { print }
-    END { if (n != 1) exit 1 }
-  ' "$CONFIG_JSON" > "$CONFIG_TMP"; then
-    rm -f "$CONFIG_TMP"
-    fail "openclaw.json did not contain exactly one OpenShell plugin image field"
-  fi
-  mv "$CONFIG_TMP" "$CONFIG_JSON"
+  replace_agent_image_in_file "$CONFIG_JSON" "live openclaw.json"
+  replace_agent_image_in_file "$SIBLING_CONFIG_JSON" "sibling yohpenclaw config/openclaw.json"
 
-  echo "synced static image pins from .env (backup: $BACKUP_DIR)"
-  echo "next: rebuild/recreate images, build/pull Podman sandbox images, and update @openclaw/openshell-sandbox to ${OPENCLAW_OPENSHELL_PLUGIN_VERSION} before running check"
+  echo "synced static image pins in selfhost gateway.toml/live openclaw.json and yohpenclaw config/openclaw.json (backup: $BACKUP_DIR)"
+  echo "next: review/commit yohpenclaw config diff, rebuild/recreate images, build/pull Podman sandbox images, and update @openclaw/openshell-sandbox to ${OPENCLAW_OPENSHELL_PLUGIN_VERSION} before running check"
   if ! check_all; then
     echo "static pins updated; runtime/plugin artifacts still differ until the upgrade is applied" >&2
     exit 1
@@ -1053,7 +1317,7 @@ process.stdout.write(JSON.stringify({node:process.version,value:row.value,integr
 ' > "$TMP_DIR/sandbox-sqlite.json" 2>"$TMP_DIR/sandbox-sqlite.err"; then
         if py_helper check-sandbox-sqlite "$TMP_DIR/sandbox-sqlite.json" "$TMP_DIR/gateway-sqlite.json"; then :; else verify_failed=1; fi
       else
-        vfail "disposable sandbox Node/SQLite synthetic check failed: $(head -n 1 "$TMP_DIR/sandbox-sqlite.err" 2>/dev/null || true)"
+        vfail "disposable Podman agent-image compatibility probe failed (not OpenShell mirror verification): $(head -n 1 "$TMP_DIR/sandbox-sqlite.err" 2>/dev/null || true)"
       fi
     fi
   else
@@ -1086,7 +1350,7 @@ process.stdout.write(JSON.stringify({quick_check:row.quick_check}));
     echo "Recovery: preserve backups/state, follow openshell/README.md rollback guidance, restore only backed-up pins/config/images/plugin, then re-verify." >&2
     exit 1
   fi
-  echo "verify passed: versions, sandbox readiness, workspaces, synthetic Node/SQLite, routing/delegation/MCP/jobs, and baseline preservation"
+  echo "verify passed: versions, sandbox states/registry, workspaces, disposable Podman image probe (not OpenShell mirror verification), routing/delegation/MCP/jobs, and baseline preservation"
   exit 0
 fi
 
@@ -1094,11 +1358,15 @@ fi
 for cmd in docker podman python3; do
   command -v "$cmd" >/dev/null 2>&1 || fail "required command not found: $cmd"
 done
-oc_running=$(docker inspect -f '{{.State.Running}}' openclaw-gateway 2>/dev/null || true)
-[ "$oc_running" = "false" ] || fail "recreate requires openclaw-gateway stopped (current running=${oc_running:-<missing>})"
+require_gateway_stopped "recreate"
 if ! check_all; then fail "static version/config alignment failed; refusing recreate"; fi
 docker image inspect "$OPENCLAW_GATEWAY_IMAGE" >/dev/null 2>&1 || fail "OpenClaw gateway image missing: $OPENCLAW_GATEWAY_IMAGE"
 podman image exists "$AGENT_SANDBOX_IMAGE" >/dev/null 2>&1 || fail "agent sandbox image missing: $AGENT_SANDBOX_IMAGE"
+REMOTE_WORKSPACE_DIR=$(sed -n 's/^[[:space:]]*"remoteWorkspaceDir": "\([^"]*\)".*/\1/p' "$CONFIG_JSON" | head -n 1)
+case "$REMOTE_WORKSPACE_DIR" in
+  /sandbox/*) ;;
+  *) fail "missing or unsupported remoteWorkspaceDir in $CONFIG_JSON: ${REMOTE_WORKSPACE_DIR:-<missing>}" ;;
+esac
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/openclaw-recreate.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 
@@ -1111,21 +1379,42 @@ if ! py_helper affected "$STATE_DB" "$TMP_DIR/openshell-before.json" "$AGENT_SAN
 fi
 affected_count=$(wc -l < "$TMP_DIR/affected.tsv" | tr -d ' ')
 if [ "$affected_count" -eq 0 ]; then
-  echo "no incompatible or unready sandbox runtimes; nothing recreated"
+  echo "no incompatible or failed sandbox runtimes; normally stopped/suspended/pruned runtimes are left untouched"
   exit 0
 fi
-awk -F '\t' '{printf "affected: %s (%s) reason: %s\n", $1, $2, $3}' "$TMP_DIR/affected.tsv"
+awk -F '\t' '{printf "affected: %s (%s; state=%s) %s: %s\n", $2, $3, $4, $1, $5}' "$TMP_DIR/affected.tsv"
 if [ "$MODE_ARG" = "--dry-run" ]; then
-  echo "dry-run: no snapshot or recreation performed"
+  echo "dry-run: no remote sync check, snapshot, or recreation performed"
   exit 0
 fi
+
+# Refuse to recreate if a preserved remote workspace cannot be verified as synchronized.
+tab=$(printf '\t')
+while IFS="$tab" read -r session_key container_name category state reason; do
+  [ -n "$container_name" ] || continue
+  [ "$state" = "missing" ] && continue
+  remote_dir="$TMP_DIR/remote-$container_name"
+  mkdir -p "$remote_dir"
+  if ! docker compose run --rm --no-deps --entrypoint /usr/local/bin/openshell-openclaw openclaw-gateway \
+    --workspace openclaw sandbox download "$container_name" "$REMOTE_WORKSPACE_DIR" "$remote_dir" \
+    >/dev/null 2>"$TMP_DIR/download-$container_name.err"; then
+    fail "refusing recreate of $container_name: cannot verify remote workspace sync (state=$state): $(head -n 1 "$TMP_DIR/download-$container_name.err" 2>/dev/null || true); export or reconcile remote work before recreating"
+  fi
+  case "$session_key" in
+    agent:*:*) agent_id=${session_key#agent:}; agent_id=${agent_id%%:*} ;;
+    *) fail "cannot derive agent id from session key: $session_key" ;;
+  esac
+  if ! py_helper compare-remote "$CONFIG_JSON" "$CONFIG_DIR" "$agent_id" "$remote_dir"; then
+    fail "refusing recreate of $container_name: remote workspace has mismatched or unsynchronized changes; reconcile or download remote work first"
+  fi
+done < "$TMP_DIR/affected.tsv"
 
 SNAP_DIR="$REPO_ROOT/backups/openclaw-pre-recreate-${STAMP}"
 snapshot_create "$SNAP_DIR"
 tab=$(printf '\t')
-while IFS="$tab" read -r session_key container_name reason; do
+while IFS="$tab" read -r session_key container_name category state reason; do
   [ -n "$session_key" ] || continue
-  echo "recreating session sandbox: $container_name ($reason)"
+  echo "recreating session sandbox: $container_name ($category; $reason)"
   if ! docker compose run --rm --no-deps --entrypoint /usr/local/bin/openclaw openclaw-gateway \
     sandbox recreate --session "$session_key" --force; then
     fail "sandbox recreate failed for $container_name; review snapshot $SNAPSHOT_PATH and follow rollback guidance (do not use --all or manual OpenShell delete)"
@@ -1137,8 +1426,8 @@ if ! docker compose run --rm --no-deps --entrypoint /usr/local/bin/openshell-ope
   fail "cannot verify OpenShell state after recreate; snapshot $SNAPSHOT_PATH retained"
 fi
 if ! py_helper check-recreated "$TMP_DIR/openshell-before.json" "$TMP_DIR/openshell-after.json" "$STATE_DB" "$TMP_DIR/affected.tsv" "$AGENT_SANDBOX_IMAGE"; then
-  fail "post-recreate registry/readiness check failed; snapshot $SNAPSHOT_PATH retained"
+  fail "post-recreate registry/state check failed; snapshot $SNAPSHOT_PATH retained"
 fi
-echo "recreated only affected session sandboxes: $affected_count"
+echo "recreated only incompatible/failed session sandboxes: $affected_count"
 echo "snapshot: $SNAPSHOT_PATH"
 echo "next: docker compose start openclaw-gateway; wait for healthy; scripts/upgrade-openclaw-openshell.sh verify $SNAPSHOT_PATH"

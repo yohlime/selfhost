@@ -21,14 +21,16 @@
   gateway image `openclaw-openshell:2026.12.24-0.1.12`, agent image
   `localhost/openshell-agent-sandbox:0.1.12-v1`. Post-upgrade sandbox
   recreation is mandatory and **offline only** while the Gateway is stopped:
-  use `scripts/upgrade-openclaw-openshell.sh snapshot` before changes,
-  `verify <snapshot-dir>` after the upgrade is healthy, and `recreate` only for
-  incompatible/unready sessions reported by verification. `recreate` snapshots
-  workspaces first and targets explicit `--session "<session-key>" --force`
-  entries; it never uses `--all` and never touches healthy runtimes
+  use quiescent `scripts/upgrade-openclaw-openshell.sh snapshot` before
+  changes, `verify <snapshot-dir>` after the upgrade is healthy, and `recreate`
+  only for genuinely failed or incompatible sessions reported by verification.
+  Normal stopped/suspended/pruned runtimes are left untouched. `recreate` checks
+  remote workspace synchronization first, snapshots workspaces, and targets
+  explicit `--session "<session-key>" --force` entries; it never uses `--all`
   (`--all` alone can leave existing session bindings stale and produce
-  `sandbox is not ready`). See §7.1 for the required verification and
-  fail-closed recovery gates. OpenShell `0.1.13+` core gateway images omit the
+  `sandbox is not ready`). See §7.1 for verification, quiescent SQLite backups,
+  disposable image probe vs OpenShell mirror verification, and fail-closed
+  recovery. OpenShell `0.1.13+` core gateway images omit the
   Docker/Podman/VM compute drivers, so `0.1.12` remains the newest self-contained
   containerized gateway (upstream issue #6705).
 - **Phase 1 (infrastructure; historical pilot) completed on host:** OpenShell gateway 0.1.11 is
@@ -520,73 +522,86 @@ allowlists inside sandboxes. Therefore:
 
 `scripts/upgrade-openclaw-openshell.sh` is the maintenance entry point. It
 never triggers production agent turns, health synchronization, or scheduled
-jobs; its `verify` and `snapshot` modes are read-only against running services
-(snapshot copies workspaces into a new restricted backup directory), and its
-disposable synthetic checks use in-memory/temp files and a `--network none`
-container with no host binds.
+jobs.
 
-1. **Preflight and preservation:** run `check`; during an approved maintenance
-   window stop/drain the Gateway and, before `sync` or any recreation, run:
+1. **Preflight and cross-repository pins:** `check` validates the static pins in
+   `openshell/gateway.toml`, live `openclaw/.openclaw/openclaw.json`, installed
+   plugin metadata, and the sibling reviewed `../openclaw/config/openclaw.json`
+   (including its OpenShell plugin `from` image pin). After an approved `sync`,
+   review/commit the sibling yohpenclaw diff separately and deploy reviewed config
+   without copying runtime-managed fields or secrets.
+
+2. **Quiescent, SQLite-consistent snapshot:** with `openclaw-gateway` stopped and
+   drained, run:
 
    ```sh
-   sh scripts/upgrade-openclaw-openshell.sh check
    sh scripts/upgrade-openclaw-openshell.sh snapshot
    ```
 
-   The snapshot defaults to `backups/openclaw-upgrade-baseline-<timestamp>`
-   (`0700`, `baseline.json` `0600`). It copies every configured agent workspace,
-   verifies source/backup SHA-256 manifests, fails on symlinks/special files
-   that mirror mode cannot preserve, and records non-secret hashes for agent
-   routing, delegation/tool policies, MCP definitions, and stored scheduled job
-   definitions. Keep it for rollback; workspace copies contain personal data
-   and must stay private/ignored. Host workspaces remain the mirror source of
-   truth; do not edit sandbox-only copies.
+   `snapshot` refuses while the Gateway is running/unknown (quiescence is
+   required for consistent files and SQLite). It copies every configured agent
+   workspace, rejects symlinks/special files or unresolved mirror recovery
+   artifacts, creates SQLite-consistent backups of workspace databases and
+   `state/openclaw.sqlite` using SQLite's backup API (self-contained, without
+   WAL sidecars), verifies integrity/manifests, and records non-secret hashes for
+   routing, delegation/tool policies, MCP definitions, and stored scheduled-job
+   definitions. The backup directory is private (`0700`; files/`baseline.json`
+   `0600`) and contains personal data. Keep it for rollback; host workspaces
+   remain the mirror source of truth.
 
-2. **Apply the pinned upgrade:** run `sync` if needed, rebuild/pull the pinned
-   images/CLI, update `@openclaw/openshell-sandbox` to the matching version, and
-   start only the affected service per §8/§9. Do not use
-   `sandbox recreate --all` as an upgrade shortcut.
+3. **Apply the pinned upgrade:** `sync` is also quiescent-only; it updates
+   `openshell/gateway.toml`, live `openclaw.json`, and sibling yohpenclaw
+   `config/openclaw.json` with backups, then rebuild/pull pinned images/CLI and
+   update `@openclaw/openshell-sandbox` to the matching version per §8/§9. Do not
+   use `sandbox recreate --all`.
 
-3. **Post-upgrade verification (fail-closed):** after the Gateway is healthy,
-   run `sh scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>`. It
-   checks Gateway/OpenClaw/image/plugin/CLI/gateway-service/sandbox-image
-   compatibility; OpenShell Connected/Authenticated status; sandbox
-   `running`/`Ready` state, OpenClaw/OpenShell/SQLite registry consistency and
-   image matching; configured host/container workspace paths and baseline file
-   integrity; synthetic Node/`node:sqlite` round-trip in the Gateway and a
-   disposable agent-image container (including cross-version synthetic SQLite
-   and synthetic workspace file write/read); read-only OpenClaw SQLite
-   `quick_check`; agent routing/delegation targets; MCP status/doctor
-   availability; live vs stored scheduled job definitions; and baseline
-   preservation of routing, delegation/tool policies, MCP, jobs, and
-   workspaces. Any failure exits nonzero and prints fail-closed guidance: do
-   not start agent turns, jobs, or recreation; preserve state/backups; roll
-   back only affected backed-up config/images/plugin per §9; then re-verify.
+4. **Post-upgrade verification (fail-closed):** after the Gateway is healthy:
 
-4. **Safe recreation of affected runtimes only:** only when verification
-   reports incompatible or unready runtimes (or a failed runtime is otherwise
-   identified), keep the Gateway stopped and run:
+   ```sh
+   sh scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>
+   ```
+
+   `verify` checks gateway/OpenClaw/image/plugin/CLI/gateway-service/sandbox-
+   image compatibility; OpenShell Connected/Authenticated status; OpenClaw/
+   OpenShell/SQLite registry consistency and image matching; workspace paths and
+   baseline integrity; synthetic Node/`node:sqlite` in the Gateway and a
+   **disposable Podman agent-image compatibility probe** (no host binds,
+   `--network none`, temp files only); read-only OpenClaw SQLite `quick_check`;
+   agent routing/delegation; MCP status/doctor; stored vs live scheduled job
+   definitions; and baseline preservation. It classifies runtimes as healthy,
+   normally stopped, suspended, or pruned versus genuinely failed or
+   incompatible: normal stopped/suspended/pruned runtimes are reported and left
+   alone, while failed/incompatible/orphan/registry-mismatch states fail closed.
+   The disposable Podman probe is **not actual OpenShell mirror verification**;
+   it validates image/runtime compatibility only. Real mirror sync verification
+   requires a disposable synthetic OpenShell sandbox under the approved skill
+   procedure, never a production sandbox. Any failure prints rollback guidance:
+   do not start agent turns/jobs or recreate healthy runtimes; preserve
+   state/backups; roll back only affected backed-up config/images/plugin per §9;
+   then re-verify.
+
+5. **Safe recreation of affected runtimes only:** only incompatible or genuinely
+   failed sessions are candidates. With the Gateway stopped:
 
    ```sh
    sh scripts/upgrade-openclaw-openshell.sh recreate --dry-run
    sh scripts/upgrade-openclaw-openshell.sh recreate
    ```
 
-   `recreate` refuses to run while the Gateway is running, refuses OpenShell
-   orphans or registry entries without session bindings, snapshots workspaces
-   to `backups/openclaw-pre-recreate-<timestamp>`, recreates only affected
-   session keys with offline
-   `sandbox recreate --session "<session-key>" --force`, never uses `--all`,
-   and verifies affected sandboxes are removed while healthy runtimes remain
-   Ready and untouched. On failure it stops fail-closed with the snapshot path.
-   Start the Gateway only after recreation succeeds, wait for health, then
-   rerun `verify <snapshot-dir>`.
+   `recreate` refuses OpenShell orphans or registry entries without session
+   bindings, never touches normally stopped/suspended/pruned compatible runtimes,
+   and refuses if a preserved remote workspace cannot be downloaded and verified
+   identical to the host workspace (outstanding unsynchronized changes must be
+   reconciled/downloaded first). It then creates a quiescent snapshot and
+   recreates only affected session keys with offline
+   `sandbox recreate --session "<session-key>" --force`, never `--all`, and
+   verifies affected sandboxes are removed while unaffected runtime states remain
+   unchanged. Start the Gateway only after success, wait for health, then rerun
+   `verify <snapshot-dir>`.
 
-5. **Rollback:** use §9, restore only the affected backed-up pins/config/plugin
-   or image service, preserve current OpenClaw state and backups unless state
-   restore is explicitly approved, and re-run `check`/`verify` before resuming
-   normal operation. Do not fix a failed verification by recreating healthy
-   sandboxes or running scheduled jobs.
+6. **Rollback:** use §9, restore only affected backed-up pins/config/plugin or
+   image service, preserve current OpenClaw state and backups unless state
+   restore is explicitly approved, and rerun `check`/`verify`.
 
 ## 8. Host deployment reference (Nushell)
 

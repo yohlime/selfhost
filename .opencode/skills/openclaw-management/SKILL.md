@@ -102,26 +102,25 @@ direct mounts, or automatic copies.
   Gateway drain can take up to its configured `stop_grace_period` (340s). Never
   trigger jobs manually (`automations run`/`--due`), agent turns, health
   synchronization, or `sandbox recreate --all` outside an approved runbook.
-- Upgrade workflow: run `scripts/upgrade-openclaw-openshell.sh check`; before
-  config/image/plugin changes take a workspace/baseline snapshot with
-  `scripts/upgrade-openclaw-openshell.sh snapshot` (copies configured agent
-  workspaces, verifies source/backup hashes, rejects symlinks/special files
-  mirror mode cannot preserve, and records non-secret routing, delegation/tool
-  policy, MCP, and scheduled-job definition hashes). After the upgrade is
-  healthy, run `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>`.
-  Verification is read-only and fail-closed: it checks installed gateway/plugin/
-  CLI/gateway-service/sandbox-image compatibility, sandbox readiness/registry/
-  image matching, workspace preservation and path mounts, synthetic Node/SQLite
-  compatibility, SQLite `quick_check`, agent routing/delegation, MCP
-  availability, and scheduled job definitions. If it reports incompatible or
-  unready runtimes, stop the Gateway and use
-  `scripts/upgrade-openclaw-openshell.sh recreate --dry-run` then `recreate`;
-  it snapshots workspaces first, recreates only affected sessions with explicit
-  offline `--session ... --force`, and never touches healthy runtimes or uses
-  `--all`. On any validation failure, fail closed and roll back only backed-up
-  config/images/plugin per `openshell/README.md` §9; preserve state and
-  backups, then re-verify. Preserve host workspaces as the mirror source of
-  truth and never edit sandbox-only copies.
+- Upgrade workflow: run `scripts/upgrade-openclaw-openshell.sh check`; it
+  validates selfhost and sibling yohpenclaw version-bound config pins. With the
+  Gateway stopped/drained, run quiescent `snapshot` (SQLite-consistent backups
+  of workspace DBs and state DB, verifies manifests, rejects special/mirror
+  recovery artifacts) or `sync` (updates both repositories' pins with backups;
+  review/commit yohpenclaw separately). After the upgrade is healthy, run
+  read-only fail-closed `verify <snapshot-dir>`: versions, sandbox states/
+  registry/image matching, normal stopped/suspended/pruned vs failed/
+  incompatible classification, workspaces, synthetic Node/SQLite in Gateway and
+  disposable Podman image probe (not OpenShell mirror verification), SQLite
+  `quick_check`, routing/delegation, MCP availability, and scheduled jobs. Use
+  `recreate --dry-run` then `recreate` only for failed/incompatible runtimes;
+  it requires Gateway stopped, refuses unverified/mismatched remote workspace
+  sync, snapshots first, targets explicit offline `--session ... --force`, never
+  `--all`, and leaves normal/healthy runtime states untouched. On validation
+  failure, fail closed and roll back only backed-up config/images/plugin per
+  `openshell/README.md` §9; preserve state/backups, then re-verify. Preserve
+  host workspaces as the mirror source of truth and never edit sandbox-only
+  copies.
 - For backups, stop the Gateway through Compose for a consistent SQLite state
   snapshot, use SQLite-aware backup commands (`.backup`) and preserve secrets/
   config copies with restrictive permissions. `scripts/backup-tier1.sh`

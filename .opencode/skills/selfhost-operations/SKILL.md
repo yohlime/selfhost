@@ -156,17 +156,18 @@ cut -d= -f1 .env | sort          # key names only; never print secret values
 - Version pins live in `.env` (`OPENCLAW_*`, `OPENSHELL_*`, `REDIS_IMAGE`, image
   tags, etc.) and are consumed by Compose, `scripts/upgrade-openclaw-openshell.sh`,
   and image definitions. Do not hardcode versions or let images float silently.
-- Start with `scripts/upgrade-openclaw-openshell.sh check` (read-only). Before
-  OpenClaw/OpenShell upgrade or sandbox recreation, run
-  `scripts/upgrade-openclaw-openshell.sh snapshot` to preserve agent workspaces
-  and record non-secret routing/delegation/MCP/job/workspace baseline hashes.
-  After the upgrade is healthy run
-  `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>` (read-only,
-  fail-closed); if it reports incompatible/unready runtimes, stop the Gateway
-  and use `recreate --dry-run` then `recreate`, which recreates only affected
-  sessions with explicit `--session ... --force` and snapshots workspaces first.
-  `sync` writes static pins and creates a backup; run it only during an approved
-  maintenance window with the Gateway stopped, then follow
+- Start with `scripts/upgrade-openclaw-openshell.sh check` (read-only; validates
+  selfhost + sibling yohpenclaw pins). With the Gateway stopped/drained, run
+  quiescent `snapshot` (SQLite-consistent workspace/state backups and
+  non-secret baselines) before upgrades/recreation. After the upgrade is healthy
+  run read-only fail-closed `verify <snapshot-dir>`; it distinguishes normal
+  stopped/suspended/pruned runtimes from failed/incompatible ones and labels the
+  disposable Podman image probe as not OpenShell mirror verification. `sync`
+  also requires Gateway stopped and reconciles version-bound config in both
+  selfhost and sibling yohpenclaw; review/commit the yohpenclaw diff separately.
+  For failed/incompatible runtimes only, stop the Gateway and use
+  `recreate --dry-run` then `recreate` (remote-sync check first, snapshot,
+  explicit `--session ... --force`, no `--all`). Follow
   `openshell/README.md` for rebuilds, plugin updates, verification, and rollback.
 - Before stopping `openclaw-gateway`, check scheduled-job state and choose a
   safe window from `openclaw/trusted/fitness/PHASE6A4C5-CUTOVER.md`. Gateway stop
