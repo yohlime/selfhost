@@ -19,10 +19,15 @@
 - **Current verified stack (2026-12-31):** OpenClaw `2026.12.24` with
   `@openclaw/openshell-sandbox@2026.12.24` and OpenShell `0.1.12`; extended
   gateway image `openclaw-openshell:2026.12.24-0.1.12`, agent image
-  `localhost/openshell-agent-sandbox:0.1.12-v1`. All sandboxes were removed;
-  new sandboxes are created on demand. OpenShell `0.1.13+` core gateway images
-  omit the Docker/Podman/VM compute drivers, so `0.1.12` remains the newest
-  self-contained containerized gateway (upstream issue #6705).
+  `localhost/openshell-agent-sandbox:0.1.12-v1`. Post-upgrade sandbox
+  recreation is a required step and must run offline while the Gateway is
+  stopped: run `sandbox recreate --all --force`, recreate each known active
+  session with `sandbox recreate --session "<session-key>" --force`, then start
+  the Gateway and verify `openclaw sandbox list` shows each runtime `running`
+  on the new image (`--all` alone can leave session bindings stale and produce
+  `sandbox is not ready`). OpenShell `0.1.13+` core gateway images omit the
+  Docker/Podman/VM compute drivers, so `0.1.12` remains the newest self-contained
+  containerized gateway (upstream issue #6705).
 - **Phase 1 (infrastructure; historical pilot) completed on host:** OpenShell gateway 0.1.11 is
   running with mTLS; rootless Podman 6.1.4 driver and SELinux socket access are
   connected; workspace `openclaw` is active; OpenClaw client registration is

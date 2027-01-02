@@ -87,6 +87,13 @@ instructions, or docs. Never print client private keys, tokens, or state secrets
   these drivers (upstream issue #6705); the containerized gateway must stay on
   `0.1.12` or adopt supported external/custom driver packaging with its config
   migration.
+- Post-upgrade sandbox recreation is part of the upgrade, not optional cleanup:
+  with OpenClaw Gateway stopped, run offline `sandbox recreate --all --force`
+  and recreate each known active session with
+  `sandbox recreate --session "<session-key>" --force`; then start the Gateway
+  and verify `openclaw sandbox list` shows every expected runtime `running` on
+  the new image. `--all` alone can clear runtime records while existing sessions
+  retain stale sandbox bindings, producing `sandbox is not ready`.
 - Host prerequisites for OpenShell: rootless Podman, cgroups v2/systemd,
   active rootless socket, subordinate UID/GID ranges, SELinux socket label, and
   free loopback port/subnet. Use the preflight commands in
