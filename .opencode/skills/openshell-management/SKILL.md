@@ -87,13 +87,45 @@ instructions, or docs. Never print client private keys, tokens, or state secrets
   these drivers (upstream issue #6705); the containerized gateway must stay on
   `0.1.12` or adopt supported external/custom driver packaging with its config
   migration.
-- Post-upgrade sandbox recreation is part of the upgrade, not optional cleanup:
-  with OpenClaw Gateway stopped, run offline `sandbox recreate --all --force`
-  and recreate each known active session with
-  `sandbox recreate --session "<session-key>" --force`; then start the Gateway
-  and verify `openclaw sandbox list` shows every expected runtime `running` on
-  the new image. `--all` alone can clear runtime records while existing sessions
-  retain stale sandbox bindings, producing `sandbox is not ready`.
+- Preserve and verify before upgrading/recreating:
+  1. Complete the maintenance window stop/drain; do not trigger agent turns,
+     health synchronization, or scheduled jobs.
+  2. Run `scripts/upgrade-openclaw-openshell.sh snapshot` (defaults under
+     `backups/openclaw-upgrade-baseline-<timestamp>`; permissions `0700`/`0600`)
+     before `sync`/recreation. It copies all configured agent workspaces,
+     verifies source/backup SHA-256 manifests, rejects symlinks/special files
+     that mirror mode cannot preserve, and records non-secret hashes for agent
+     routing, delegation/tool policies, MCP definitions, and stored scheduled
+     job definitions. Treat the snapshot as sensitive personal data.
+  3. Apply pinned `sync`, image rebuild/pull, and matching plugin update per
+     `openshell/README.md`. Workspaces are mirror mode: local host workspaces
+     are the source of truth; do not edit sandbox-only copies on the host.
+- Post-upgrade verification is mandatory and fail-closed: after Gateway is
+  healthy run `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>`.
+  It is read-only and verifies gateway/OpenClaw/image/plugin/CLI/gateway-service
+  versions, OpenShell connected/authenticated status, sandbox `running`/`Ready`
+  state, OpenClaw/OpenShell/SQLite registry consistency, image matching,
+  configured host/container workspace paths and baseline file integrity,
+  synthetic Node/`node:sqlite` round-trip in the Gateway and a disposable
+  agent-image container (cross-version synthetic SQLite plus synthetic workspace
+  file write/read), read-only OpenClaw SQLite `quick_check`, agent routing and
+  delegation targets, MCP status/doctor availability, stored vs live scheduled
+  job definitions, and routing/delegation/tool/MCP/job/workspace preservation
+  against the snapshot. It never triggers turns, health sync, or jobs. If any
+  check fails, stop and roll back only affected backed-up config/images/plugin
+  per `openshell/README.md` §9; preserve state and backups, then re-verify.
+- Safe recreation only when query/verify reports incompatible or unready
+  runtimes: with Gateway stopped, run
+  `scripts/upgrade-openclaw-openshell.sh recreate --dry-run`, then
+  `scripts/upgrade-openclaw-openshell.sh recreate`. The script snapshots
+  workspaces, refuses OpenShell orphans/missing registry bindings, recreates
+  only affected session keys offline with explicit
+  `sandbox recreate --session "<session-key>" --force`, never uses `--all`, and
+  leaves healthy runtimes untouched. It verifies affected sandboxes are removed
+  and healthy runtimes remain Ready. Start the Gateway only after that passes,
+  then rerun `verify <snapshot-dir>`. `--all` alone can clear runtime records
+  while existing sessions retain stale sandbox bindings, producing
+  `sandbox is not ready`; never use it as a shortcut.
 - Host prerequisites for OpenShell: rootless Podman, cgroups v2/systemd,
   active rootless socket, subordinate UID/GID ranges, SELinux socket label, and
   free loopback port/subnet. Use the preflight commands in
@@ -105,7 +137,8 @@ instructions, or docs. Never print client private keys, tokens, or state secrets
 - Read-only checks: `docker compose config --quiet`, `docker exec
   openclaw-gateway /usr/local/bin/openshell-openclaw status` (must be connected
   and authenticated), policy lint, `openclaw sandbox explain --agent <agent>`,
-  targeted `docker logs`, and rootless Podman image/container inventory.
+  targeted `docker logs`, rootless Podman image/container inventory, and
+  `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>` after upgrades.
 - For any sandbox verification, use disposable synthetic workspaces only and
   verify filesystem isolation, network denial, non-root capability/NoNewPrivs/
   seccomp state, absence of runtime sockets and credentials, and persistence.

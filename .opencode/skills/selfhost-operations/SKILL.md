@@ -156,20 +156,30 @@ cut -d= -f1 .env | sort          # key names only; never print secret values
 - Version pins live in `.env` (`OPENCLAW_*`, `OPENSHELL_*`, `REDIS_IMAGE`, image
   tags, etc.) and are consumed by Compose, `scripts/upgrade-openclaw-openshell.sh`,
   and image definitions. Do not hardcode versions or let images float silently.
-- Start with `scripts/upgrade-openclaw-openshell.sh check` (read-only). Its
-  `sync` mode writes static pins and creates a backup; run it only during an
-  approved maintenance window with the Gateway stopped, then follow
-  `openshell/README.md` for rebuilds, plugin updates, and verification.
+- Start with `scripts/upgrade-openclaw-openshell.sh check` (read-only). Before
+  OpenClaw/OpenShell upgrade or sandbox recreation, run
+  `scripts/upgrade-openclaw-openshell.sh snapshot` to preserve agent workspaces
+  and record non-secret routing/delegation/MCP/job/workspace baseline hashes.
+  After the upgrade is healthy run
+  `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>` (read-only,
+  fail-closed); if it reports incompatible/unready runtimes, stop the Gateway
+  and use `recreate --dry-run` then `recreate`, which recreates only affected
+  sessions with explicit `--session ... --force` and snapshots workspaces first.
+  `sync` writes static pins and creates a backup; run it only during an approved
+  maintenance window with the Gateway stopped, then follow
+  `openshell/README.md` for rebuilds, plugin updates, verification, and rollback.
 - Before stopping `openclaw-gateway`, check scheduled-job state and choose a
   safe window from `openclaw/trusted/fitness/PHASE6A4C5-CUTOVER.md`. Gateway stop
   drain can take several minutes (`stop_grace_period` in `openclaw.yml`).
-- Never run `openclaw automations run`/`--due`, trigger jobs manually, or use
-  `sandbox recreate --all` outside an approved runbook.
+- Never run `openclaw automations run`/`--due`, trigger production agent turns
+  or health synchronization, or use `sandbox recreate --all` outside an
+  approved runbook.
 
 ## Verification and rollback references
 
 - General: `docker compose config --quiet`, `docker compose ps`, targeted
-  `docker logs --tail ... <service>`, `scripts/upgrade-openclaw-openshell.sh check`.
+  `docker logs --tail ... <service>`, `scripts/upgrade-openclaw-openshell.sh check`
+  (and `verify <snapshot-dir>` after OpenClaw/OpenShell upgrades).
 - Task-specific checks are in the matching skill (`mcp-management`,
   `openclaw-management`, `openshell-management`) and existing docs:
   `README.md`, `openshell/README.md`, `opencode-mcp-guard/README.md`, and the

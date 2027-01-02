@@ -65,10 +65,14 @@ and reuse existing services, networks, mounts, scripts, and runbooks.
   agent config/instructions/skills/automations live in sibling `../openclaw`;
   deploy them manually through the reviewed workflow in its `README.md`.
 - **Upgrades, backups, and rollback:** version pins come from `.env`;
-  `scripts/upgrade-openclaw-openshell.sh check` is read-only, while `sync` is a
-  maintenance operation. Preserve backups, use SQLite-aware backup procedures,
-  and restore only affected files/services unless the task requires more.
-  Follow the existing runbook for maintenance gates and rollback.
+  `scripts/upgrade-openclaw-openshell.sh check` is read-only, `snapshot` and
+  `verify <snapshot-dir>` preserve/verify workspaces, policies, MCP, jobs, and
+  runtime/sandbox compatibility (fail-closed), `recreate` is offline-only for
+  affected/unready sandbox sessions after a workspace snapshot, and `sync` is a
+  maintenance write. Preserve backups, use SQLite-aware backup procedures, and
+  restore only affected files/services unless the task requires more. Never
+  trigger production agent turns/jobs or `sandbox recreate --all`. Follow
+  `openshell/README.md` for maintenance gates, verification, and rollback.
 
 ## Read first for operations work
 

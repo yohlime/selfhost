@@ -100,8 +100,28 @@ direct mounts, or automatic copies.
 - Before stopping `openclaw-gateway`, check scheduled-job state and use a safe
   maintenance window from `openclaw/trusted/fitness/PHASE6A4C5-CUTOVER.md`.
   Gateway drain can take up to its configured `stop_grace_period` (340s). Never
-  trigger jobs manually (`automations run`/`--due`) or run `sandbox recreate
-  --all` outside an approved runbook.
+  trigger jobs manually (`automations run`/`--due`), agent turns, health
+  synchronization, or `sandbox recreate --all` outside an approved runbook.
+- Upgrade workflow: run `scripts/upgrade-openclaw-openshell.sh check`; before
+  config/image/plugin changes take a workspace/baseline snapshot with
+  `scripts/upgrade-openclaw-openshell.sh snapshot` (copies configured agent
+  workspaces, verifies source/backup hashes, rejects symlinks/special files
+  mirror mode cannot preserve, and records non-secret routing, delegation/tool
+  policy, MCP, and scheduled-job definition hashes). After the upgrade is
+  healthy, run `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>`.
+  Verification is read-only and fail-closed: it checks installed gateway/plugin/
+  CLI/gateway-service/sandbox-image compatibility, sandbox readiness/registry/
+  image matching, workspace preservation and path mounts, synthetic Node/SQLite
+  compatibility, SQLite `quick_check`, agent routing/delegation, MCP
+  availability, and scheduled job definitions. If it reports incompatible or
+  unready runtimes, stop the Gateway and use
+  `scripts/upgrade-openclaw-openshell.sh recreate --dry-run` then `recreate`;
+  it snapshots workspaces first, recreates only affected sessions with explicit
+  offline `--session ... --force`, and never touches healthy runtimes or uses
+  `--all`. On any validation failure, fail closed and roll back only backed-up
+  config/images/plugin per `openshell/README.md` §9; preserve state and
+  backups, then re-verify. Preserve host workspaces as the mirror source of
+  truth and never edit sandbox-only copies.
 - For backups, stop the Gateway through Compose for a consistent SQLite state
   snapshot, use SQLite-aware backup commands (`.backup`) and preserve secrets/
   config copies with restrictive permissions. `scripts/backup-tier1.sh`
@@ -116,9 +136,10 @@ direct mounts, or automatic copies.
 
 - Read-only checks: `docker compose config --quiet`, `openclaw config validate`,
   `openclaw sandbox explain --agent <agent>`, `openclaw sandbox list`,
-  `openclaw mcp status`, `/usr/local/bin/openshell-openclaw status`, and targeted
-  logs. For synthetic runtime checks, use disposable workspaces/agents and clean
-  them up; never touch personal/financial/health data or production jobs.
+  `openclaw mcp status`, `/usr/local/bin/openshell-openclaw status`, targeted
+  logs, and `scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>` after
+  upgrades. For synthetic runtime checks, use disposable workspaces/agents and
+  clean them up; never touch personal/financial/health data or production jobs.
 - Prefer config changes that preserve live state. For rollback, restore only the
   backed-up config/Compose files, then recreate only `openclaw-gateway` with
   `--no-deps` when approved. Preserve `openclaw/.openclaw/state` by default

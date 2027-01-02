@@ -2,8 +2,8 @@
 
 ## Deployment status
 
-- **Current state (repository configuration):** all five OpenClaw agents
-  (`main`, `research`, `finance`, `fitness`, `librarian`) configure
+- **Current state (repository configuration):** all six OpenClaw agents
+  (`main`, `research`, `finance`, `fitness`, `librarian`, `scout`) configure
   `agents.entries.<id>.sandbox` as
   `{"mode":"all","backend":"openshell","scope":"agent","workspaceAccess":"rw"}`.
   The single global plugin uses image
@@ -20,12 +20,15 @@
   `@openclaw/openshell-sandbox@2026.12.24` and OpenShell `0.1.12`; extended
   gateway image `openclaw-openshell:2026.12.24-0.1.12`, agent image
   `localhost/openshell-agent-sandbox:0.1.12-v1`. Post-upgrade sandbox
-  recreation is a required step and must run offline while the Gateway is
-  stopped: run `sandbox recreate --all --force`, recreate each known active
-  session with `sandbox recreate --session "<session-key>" --force`, then start
-  the Gateway and verify `openclaw sandbox list` shows each runtime `running`
-  on the new image (`--all` alone can leave session bindings stale and produce
-  `sandbox is not ready`). OpenShell `0.1.13+` core gateway images omit the
+  recreation is mandatory and **offline only** while the Gateway is stopped:
+  use `scripts/upgrade-openclaw-openshell.sh snapshot` before changes,
+  `verify <snapshot-dir>` after the upgrade is healthy, and `recreate` only for
+  incompatible/unready sessions reported by verification. `recreate` snapshots
+  workspaces first and targets explicit `--session "<session-key>" --force`
+  entries; it never uses `--all` and never touches healthy runtimes
+  (`--all` alone can leave existing session bindings stale and produce
+  `sandbox is not ready`). See §7.1 for the required verification and
+  fail-closed recovery gates. OpenShell `0.1.13+` core gateway images omit the
   Docker/Podman/VM compute drivers, so `0.1.12` remains the newest self-contained
   containerized gateway (upstream issue #6705).
 - **Phase 1 (infrastructure; historical pilot) completed on host:** OpenShell gateway 0.1.11 is
@@ -54,7 +57,7 @@
   integration shows `openclaw-gateway` equivalent and all unrelated
   services/networks unchanged.
 - **Historical pilot note:** Phases 1–3 activated and runtime-verified Research
-  first; the current OpenClaw config now applies OpenShell to all five agents
+  first; the current OpenClaw config now applies OpenShell to all six agents
   (Main, Research, Finance, Fitness, Librarian), and both Main and Research are
   registered for OpenCode coding delegation. Current Compose files are grouped
   under `mcps/` and `bridges/` via `mcp.yml` and `bridges.yml`; OpenShell-related
@@ -120,7 +123,7 @@ OpenShell Gateway v0.1.12 (trusted control plane, no public ingress)
     │  loopback-only host publish 127.0.0.1:8443 for rootless Podman supervisors
     │  rootless Podman user socket mounted ONLY into the gateway container
     ▼
-Per-agent sandboxes: Main, Research, Finance, Fitness, Librarian
+Per-agent sandboxes: Main, Research, Finance, Fitness, Librarian, Scout
 (agent scope, mirror workspace mode)
     ├── workload container: network=none, no runtime socket, no host binds
     ├── OpenShell supervisor: policy-enforced egress proxy / credential boundary
@@ -188,7 +191,7 @@ or container-label decision rather than global disable/relabel.
   persistent same-path state.
 - `openshell/gateway.toml` — schema v2, mTLS, no unauthenticated users, Podman driver, pinned images.
 - `openshell/policies/research-policy.yaml` — shared deny-by-default sandbox
-  policy currently applied to all five agents (filename is historical):
+  policy currently applied to all six agents (filename is historical):
   deny-by-default network, Landlock hard requirement, read-only system/helper
   paths, writable `/sandbox`, `/tmp`, `/dev/null`, uid/gid `1000`.
 - `openshell/image/research-sandbox/Dockerfile` — historical minimal base image
@@ -198,7 +201,7 @@ or container-label decision rather than global disable/relabel.
   `/home/node/.config/bin/openalex`.
 - `openshell/image/agent-sandbox/Dockerfile` — current Node.js-enabled sandbox
   image (`localhost/openshell-agent-sandbox:0.1.11-v1`) selected by the global
-  plugin `from`; adds pinned Node.js to the base image for all five agents.
+  plugin `from`; adds pinned Node.js to the base image for all six agents.
 - `openshell/image/openclaw-gateway/Dockerfile` + `openshell-openclaw` — minimal
   reproducible extension of `ghcr.io/openclaw/openclaw:2026.12.14`; adds
   checksum-verified OpenShell CLI v0.1.11 and a wrapper pointing the CLI at
@@ -237,11 +240,11 @@ or container-label decision rather than global disable/relabel.
 
 ## 4. Sandbox policy and current agent coverage
 
-Current configuration (from `openclaw/.openclaw/openclaw.json`): all five
+Current configuration (from `openclaw/.openclaw/openclaw.json`): all six
 agents use the same plugin entry:
 `mode: "mirror"`, `command: "/usr/local/bin/openshell-openclaw"`,
 `gateway: "selfhost"`, `workspace: "openclaw"`,
-`from: "localhost/openshell-agent-sandbox:0.1.11-v1"`,
+`from: "localhost/openshell-agent-sandbox:0.1.12-v1"`,
 `policy: "/etc/openclaw-openshell-policy.yaml"`, `providers: []`,
 `autoProviders: false`, `gpu: false`, `remoteWorkspaceDir: "/sandbox/workspace"`,
 `remoteAgentWorkspaceDir: "/sandbox/agent"`, `timeoutSeconds: 120`.
@@ -253,14 +256,14 @@ agents use the same plugin entry:
 | Finance | same | `sandbox` | denies both OpenCode MCP servers |
 | Fitness | same | `sandbox` | denies both OpenCode MCP servers |
 | Librarian | same | `mode: allowlist`, `host: gateway` | denies both OpenCode MCP servers |
+| Scout | same | not configured | denies both OpenCode MCP servers |
 
-The live sandbox registry snapshot from recent operations contains Main,
-Research, Librarian, and Fitness runtimes; Finance is configured for OpenShell
-and has no persistent runtime between uses (consistent with OpenClaw idle
-pruning; it is recreated on demand).
+Sandboxes are created on demand and may be pruned when idle; use
+`openclaw sandbox list --json` and OpenShell `sandbox list -o json` to discover
+the live set. Do not assume every configured agent has a runtime continuously.
 
 Historical Phase 2 activation fragment (Research-first; superseded by the
-five-agent configuration above and the current image/policy layout):
+six-agent configuration above and the current image/policy layout):
 
 ```json
 {
@@ -318,7 +321,7 @@ agents.defaults.sandbox.sessionToolsVisibility = "all"
 - **Configured behavior vs tested behavior:** Phase 2/3 inspection and runtime
   verification covered Research while it was the first OpenShell agent; the
   current configuration applies the same OpenShell backend, image, and shared
-  policy to all five agents. Configuration establishes intent; runtime
+  policy to all six agents. Configuration establishes intent; runtime
   verification establishes observed behavior for a tested deployment. Verified
   Phase 3 details are in §7; later cutovers are not a substitute for re-running
   runtime checks when policy/image/plugin/visibility/mount settings change.
@@ -373,7 +376,7 @@ agents.defaults.sandbox.sessionToolsVisibility = "all"
   OpenCode agents. OpenClaw holds the MCP bearer keys, not the OpenCode
   password; the password copy lives in `opencode/.env` and
   `opencode-mcp-guard-secrets/opencode.env` and must be rotated together.
-- **Other agents and credential isolation:** all five agents now have OpenShell
+- **Other agents and credential isolation:** all six agents now have OpenShell
   sandboxes for OpenClaw native file tools, with the exec split above. The
   Gateway still mounts workspaces, Obsidian/vault, health data, and MCP/plugin
   integrations; those host mounts and Gateway credentials are not visible inside
@@ -491,7 +494,7 @@ allowlists inside sandboxes. Therefore:
 - Historical Phase 3 note: no existing scheduled jobs or additional agent
   sandboxes were modified by the original pilot update, and no OpenCode
   registration was added at that time. Current state (subsequent cutovers):
-  all five agents are configured for OpenShell, and both Main
+  all six agents are configured for OpenShell, and both Main
   (`opencode-guard`) and Research (`opencode-guard-research`) are registered
   through `bridges/opencode-mcp-guard.yml`.
 
@@ -512,6 +515,78 @@ allowlists inside sandboxes. Therefore:
 - Repository changes did not recreate containers or modify live OpenClaw
   configuration. Host reconciliation can be a no-op when effective config is
   unchanged; no-recreate commands are in §8.
+
+### Post-upgrade verification and safe sandbox recreation (current)
+
+`scripts/upgrade-openclaw-openshell.sh` is the maintenance entry point. It
+never triggers production agent turns, health synchronization, or scheduled
+jobs; its `verify` and `snapshot` modes are read-only against running services
+(snapshot copies workspaces into a new restricted backup directory), and its
+disposable synthetic checks use in-memory/temp files and a `--network none`
+container with no host binds.
+
+1. **Preflight and preservation:** run `check`; during an approved maintenance
+   window stop/drain the Gateway and, before `sync` or any recreation, run:
+
+   ```sh
+   sh scripts/upgrade-openclaw-openshell.sh check
+   sh scripts/upgrade-openclaw-openshell.sh snapshot
+   ```
+
+   The snapshot defaults to `backups/openclaw-upgrade-baseline-<timestamp>`
+   (`0700`, `baseline.json` `0600`). It copies every configured agent workspace,
+   verifies source/backup SHA-256 manifests, fails on symlinks/special files
+   that mirror mode cannot preserve, and records non-secret hashes for agent
+   routing, delegation/tool policies, MCP definitions, and stored scheduled job
+   definitions. Keep it for rollback; workspace copies contain personal data
+   and must stay private/ignored. Host workspaces remain the mirror source of
+   truth; do not edit sandbox-only copies.
+
+2. **Apply the pinned upgrade:** run `sync` if needed, rebuild/pull the pinned
+   images/CLI, update `@openclaw/openshell-sandbox` to the matching version, and
+   start only the affected service per §8/§9. Do not use
+   `sandbox recreate --all` as an upgrade shortcut.
+
+3. **Post-upgrade verification (fail-closed):** after the Gateway is healthy,
+   run `sh scripts/upgrade-openclaw-openshell.sh verify <snapshot-dir>`. It
+   checks Gateway/OpenClaw/image/plugin/CLI/gateway-service/sandbox-image
+   compatibility; OpenShell Connected/Authenticated status; sandbox
+   `running`/`Ready` state, OpenClaw/OpenShell/SQLite registry consistency and
+   image matching; configured host/container workspace paths and baseline file
+   integrity; synthetic Node/`node:sqlite` round-trip in the Gateway and a
+   disposable agent-image container (including cross-version synthetic SQLite
+   and synthetic workspace file write/read); read-only OpenClaw SQLite
+   `quick_check`; agent routing/delegation targets; MCP status/doctor
+   availability; live vs stored scheduled job definitions; and baseline
+   preservation of routing, delegation/tool policies, MCP, jobs, and
+   workspaces. Any failure exits nonzero and prints fail-closed guidance: do
+   not start agent turns, jobs, or recreation; preserve state/backups; roll
+   back only affected backed-up config/images/plugin per §9; then re-verify.
+
+4. **Safe recreation of affected runtimes only:** only when verification
+   reports incompatible or unready runtimes (or a failed runtime is otherwise
+   identified), keep the Gateway stopped and run:
+
+   ```sh
+   sh scripts/upgrade-openclaw-openshell.sh recreate --dry-run
+   sh scripts/upgrade-openclaw-openshell.sh recreate
+   ```
+
+   `recreate` refuses to run while the Gateway is running, refuses OpenShell
+   orphans or registry entries without session bindings, snapshots workspaces
+   to `backups/openclaw-pre-recreate-<timestamp>`, recreates only affected
+   session keys with offline
+   `sandbox recreate --session "<session-key>" --force`, never uses `--all`,
+   and verifies affected sandboxes are removed while healthy runtimes remain
+   Ready and untouched. On failure it stops fail-closed with the snapshot path.
+   Start the Gateway only after recreation succeeds, wait for health, then
+   rerun `verify <snapshot-dir>`.
+
+5. **Rollback:** use §9, restore only the affected backed-up pins/config/plugin
+   or image service, preserve current OpenClaw state and backups unless state
+   restore is explicitly approved, and re-run `check`/`verify` before resuming
+   normal operation. Do not fix a failed verification by recreating healthy
+   sandboxes or running scheduled jobs.
 
 ## 8. Host deployment reference (Nushell)
 
@@ -1008,8 +1083,8 @@ needed, an operator may optionally run `sudo loginctl disable-linger 1000`.
   `bridges/opencode-mcp-guard.yml` sidecar constrains Main/Research MCP-originated
   `claw` sessions (permissions, approved projects, caller/state isolation), but
   it is not OS isolation for the OpenCode process or direct OpenCode API/UI use.
-- **All five agents share one sandbox policy/image**: Main, Research, Finance,
-  Fitness, and Librarian currently use the same no-network policy and
+- **All six agents share one sandbox policy/image**: Main, Research, Finance,
+  Fitness, Librarian, and Scout currently use the same no-network policy and
   `localhost/openshell-agent-sandbox:0.1.12-v1` image. Their differing exec
   hosts and OpenClaw tool allow/deny lists are the current per-agent controls;
   any future per-agent network/filesystem need requires a separate policy/profile
